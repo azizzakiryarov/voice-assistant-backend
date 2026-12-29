@@ -67,15 +67,16 @@ laddar ner Ollama-modellen. Med `SKIP_OLLAMA_MODEL_PULL=1` hoppar det över mode
 ### Konfiguration
 
 Skriptet skapar `.env.local` från [`scripts/local/local.env.example`](scripts/local/local.env.example).
-Fyll i dina egna Google-värden:
+Fyll i dina egna Google-värden och en egen krypteringsnyckel:
 
 ```bash
 GOOGLE_CALENDAR_CLIENT_ID=ditt-klient-id
 GOOGLE_CALENDAR_CLIENT_SECRET=din-klienthemlighet
+DATA_ENCRYPTION_KEY=nyckel-från-openssl-rand-base64-32
 ```
 
 Övriga variabler har lokala standardvärden. I produktion kommer `POSTGRES_USER`,
-`POSTGRES_PASSWORD` och Google-värdena från Kubernetes Secrets, och appen startar inte om de saknas.
+`POSTGRES_PASSWORD`, `DATA_ENCRYPTION_KEY` och Google-värdena från Kubernetes Secrets, och appen startar inte om de saknas.
 
 | Variabel | Standard | Används till |
 |---|---|---|
@@ -109,7 +110,8 @@ finns i [frontend-repot](https://github.com/azizzakiryarov/voice-assistent-front
 Webbläsaren pratar bara med React-appen och backend. Backend är en Spring Boot-tjänst där tunna
 controllers tar emot anropen och logiken ligger i services. All kontakt med Google, Ollama, Whisper
 och Tesseract går via egna tjänsteklasser. Analys-endpoints returnerar bara förslag, och inget
-sparas eller skickas till Google förrän användaren har godkänt. Allt i databasen tillhör en
+sparas eller skickas till Google förrän användaren har godkänt. Texterna krypteras innan de sparas
+(se [Encrypted text](LOCAL_DEVELOPMENT.md#encrypted-text)). Allt i databasen tillhör en
 inloggad användare. Diagram över driften finns i
 [docs/architecture.md](https://github.com/azizzakiryarov/voice-assistant-backend-gitops/blob/main/docs/architecture.md).
 

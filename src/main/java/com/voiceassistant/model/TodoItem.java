@@ -1,6 +1,7 @@
 package com.voiceassistant.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.voiceassistant.security.EncryptedTextConverter;
 import jakarta.persistence.*;
 import lombok.Data;
 
@@ -13,6 +14,7 @@ public class TodoItem {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    @Convert(converter = EncryptedTextConverter.class)
     @Column(columnDefinition = "TEXT")
     private String description;
     private LocalDate dueDate;

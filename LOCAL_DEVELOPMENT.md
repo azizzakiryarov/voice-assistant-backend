@@ -33,6 +33,16 @@ script. The Google OAuth client must allow this redirect URI:
 http://localhost:8081/login/oauth2/code/google
 ```
 
+Then create the key that encrypts saved text, and paste it as `DATA_ENCRYPTION_KEY`
+in `.env.local`. If your `.env.local` is older than this setting, add the line yourself:
+
+```bash
+openssl rand -base64 32
+```
+
+Keep the key. Text saved with one key cannot be read with another, and the backend
+refuses to start if the key is missing or does not match the database.
+
 Then start dependencies and the backend:
 
 ```bash
@@ -58,6 +68,30 @@ Whisper stays running in the background. Its PID and logs are stored in
 `voice-assistant-backend/.local/`; terminate it with `kill "$(cat
 .local/whisper.pid)"` when needed. PostgreSQL and Ollama are managed with
 `brew services`.
+
+## Encrypted text
+
+Titles, descriptions, participants and scanned text are encrypted with AES-256-GCM
+before they are saved. A new text column needs
+`@Convert(converter = EncryptedTextConverter.class)` and a row in
+`EncryptedTextMigration`; `EncryptedColumnsTest` fails until both are in place.
+
+Rows saved before encryption was introduced are encrypted the first time the new
+version starts. An older version cannot read them afterwards, so:
+
+1. Back up the database before upgrading, and stop the old version before the new one starts.
+2. When the new version works, run `VACUUM FULL todo_item, meeting, participants, form_scan;`.
+   PostgreSQL otherwise keeps the old readable rows on disk for a while.
+3. Encrypt or delete backups taken before the upgrade. They still contain readable text.
+
+The migration is tested against a real, empty PostgreSQL database:
+
+```bash
+createdb encryption_it
+./mvnw test -Dtest=EncryptedTextMigrationIT \
+  -Dpostgres.url=jdbc:postgresql://localhost:5432/encryption_it \
+  -Dpostgres.user="$USER" -Dpostgres.password=
+```
 
 ## Form scanning
 
