@@ -1,6 +1,7 @@
 package com.voiceassistant.config;
 
 import com.voiceassistant.model.AppUser;
+import com.voiceassistant.model.FocusSession;
 import com.voiceassistant.model.FormScan;
 import com.voiceassistant.model.GoogleRefreshToken;
 import com.voiceassistant.model.Meeting;
@@ -36,7 +37,7 @@ class EncryptedColumnsTest {
 
     private static final List<Class<?>> ENTITIES =
             List.of(TodoItem.class, Meeting.class, Participants.class, FormScan.class, AppUser.class,
-                    GoogleRefreshToken.class);
+                    GoogleRefreshToken.class, FocusSession.class);
 
     @Test
     void everyTextColumnIsEncryptedOrListedAsReadable() {

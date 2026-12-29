@@ -3,7 +3,10 @@ package com.voiceassistant.model;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.voiceassistant.security.EncryptedTextConverter;
 import jakarta.persistence.*;
+import lombok.AccessLevel;
 import lombok.Data;
+import lombok.Setter;
+import org.hibernate.annotations.Formula;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -22,6 +25,10 @@ public class TodoItem {
     private boolean completed;
     /** Place among the day's chosen todos, where 1 is the most important. Null: not chosen. */
     private Integer priority;
+    /** How many focus sessions are finished. Counted by the database when the todo is read. */
+    @Formula("(select count(*) from focus_session session where session.todo_id = id)")
+    @Setter(AccessLevel.NONE)
+    private int focusSessions;
     private String googleTaskId;
     private String googleTaskListId;
     private String googlePosition;

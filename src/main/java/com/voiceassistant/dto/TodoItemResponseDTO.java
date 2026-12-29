@@ -20,4 +20,5 @@ public class TodoItemResponseDTO {
     private ItemArea area;
     /** 1 to 5 for the todos chosen for the day, otherwise null. */
     private Integer priority;
+    private int focusSessions;
 }
