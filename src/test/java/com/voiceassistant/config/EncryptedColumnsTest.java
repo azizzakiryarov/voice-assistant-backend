@@ -2,6 +2,7 @@ package com.voiceassistant.config;
 
 import com.voiceassistant.model.AppUser;
 import com.voiceassistant.model.FormScan;
+import com.voiceassistant.model.GoogleRefreshToken;
 import com.voiceassistant.model.Meeting;
 import com.voiceassistant.model.Participants;
 import com.voiceassistant.model.TodoItem;
@@ -26,10 +27,15 @@ class EncryptedColumnsTest {
     // Technical values and the Google account used for signing in. None of these hold the user's own text.
     private static final Set<String> READABLE_ON_PURPOSE = Set.of(
             "TodoItem.googleTaskId", "TodoItem.googleTaskListId", "TodoItem.googlePosition", "TodoItem.syncStatus",
-            "AppUser.googleSubject", "AppUser.email", "AppUser.name", "AppUser.pictureUrl");
+            "AppUser.googleSubject", "AppUser.email", "AppUser.name", "AppUser.pictureUrl",
+            "GoogleRefreshToken.googleSubject");
+
+    // Encrypted from the first row, so there is no readable text to migrate.
+    private static final Set<Class<?>> ALWAYS_ENCRYPTED = Set.of(GoogleRefreshToken.class);
 
     private static final List<Class<?>> ENTITIES =
-            List.of(TodoItem.class, Meeting.class, Participants.class, FormScan.class, AppUser.class);
+            List.of(TodoItem.class, Meeting.class, Participants.class, FormScan.class, AppUser.class,
+                    GoogleRefreshToken.class);
 
     @Test
     void everyTextColumnIsEncryptedOrListedAsReadable() {
@@ -46,6 +52,7 @@ class EncryptedColumnsTest {
     void everyEncryptedColumnIsMigrated() {
         List<EncryptedTextMigration.TextColumn> encrypted = textFields()
                 .filter(EncryptedColumnsTest::isEncrypted)
+                .filter(field -> !ALWAYS_ENCRYPTED.contains(field.getDeclaringClass()))
                 .map(field -> new EncryptedTextMigration.TextColumn(
                         snakeCase(field.getDeclaringClass().getSimpleName()), snakeCase(field.getName())))
                 .toList();

@@ -83,6 +83,7 @@ DATA_ENCRYPTION_KEY=nyckel-från-openssl-rand-base64-32
 | `OLLAMA_CHAT_MODEL` | `llama3.2:1b` | Modell för att tolka text |
 | `WHISPER_BASE_URL` | `http://localhost:9000` | Tal till text |
 | `APP_FRONTEND_URL` | `/` | Vart användaren skickas efter inloggning |
+| `SESSION_TIMEOUT` | `7d` | Hur länge man är inloggad i appen |
 | `HTTP_CONNECT_TIMEOUT_SECONDS` | `10` | Timeout för anrop till Whisper och Google Tasks |
 | `HTTP_READ_TIMEOUT_SECONDS` | `180` | Väntetid på svar från Whisper och Google Tasks |
 
@@ -149,8 +150,11 @@ voice-assistant-backend/
   högst 100 konton kan använda den tills verifieringen är klar.
 - **Synk från Google sker manuellt:** ändringar i Google Tasks syns i appen först när du klickar på
   *Synka Google Tasks*. Appen skickar sina ändringar direkt.
-- **Utgången Google-token:** access-token förnyas inte, så synken kan sluta fungera efter ungefär en
-  timme. Logga ut och in igen.
+- **Omstart loggar ut:** inloggningen i appen finns i minnet, så du får logga in igen efter en ny
+  version. Kopplingen till Google finns kvar, krypterad i databasen, och förnyas av sig själv.
+- **Utloggning tar inte bort kopplingen till Google:** ta bort den under
+  [Kopplingar till tredje part](https://myaccount.google.com/connections) i Google-kontot. Då slutar
+  den sparade nyckeln att gälla.
 - **Långsam tolkning:** en liten lokal modell (`llama3.2:1b`) på en Raspberry Pi skriver ungefär fyra
   tokens per sekund. Ett röstkommando tar upp till en minut och en text eller ett foto oftast 2–10
   minuter. Modellen hittar ibland på eller upprepar förslag, och därför granskar du alltid innan
