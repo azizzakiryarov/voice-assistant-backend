@@ -1,5 +1,6 @@
 package com.voiceassistant.service;
 
+import com.google.api.client.googleapis.json.GoogleJsonResponseException;
 import com.google.api.client.util.DateTime;
 import com.google.api.services.calendar.model.CalendarListEntry;
 import com.google.api.services.calendar.model.Event;
@@ -11,6 +12,7 @@ import com.voiceassistant.dto.CalendarResponseDTO.EventDTO;
 import com.voiceassistant.exception.GoogleSyncException;
 import com.voiceassistant.integration.google.service.CalendarContents;
 import com.voiceassistant.integration.google.service.GoogleCalendarService;
+import com.voiceassistant.mapper.Mapper;
 import com.voiceassistant.model.ItemArea;
 import com.voiceassistant.model.Meeting;
 import com.voiceassistant.repository.MeetingRepository;
@@ -36,6 +38,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class CalendarOverviewService {
 
+    private static final String NOT_CONNECTED =
+            "Google Kalender är inte ansluten. Logga ut och logga in med Google igen.";
     private static final int MAX_DAYS = 42; // six weeks, the most that a month needs
 
     private final GoogleCalendarService googleCalendarService;
@@ -47,26 +51,18 @@ public class CalendarOverviewService {
             throw new IllegalArgumentException("Välj minst en och högst " + MAX_DAYS + " dagar");
         }
         if (!googleCalendarService.hasCurrentUserCalendarToken()) {
-            throw new GoogleSyncException("Google Kalender är inte ansluten. Logga ut och logga in med Google igen.");
+            throw new GoogleSyncException(NOT_CONNECTED);
         }
 
-        List<CalendarContents> contents = readGoogle(from, to);
-        Long ownerId = appUserService.getCurrentUser().getId();
-        Map<String, Meeting> workMeetings = workMeetingsIn(contents, ownerId);
-
-        List<EventDTO> events = new ArrayList<>();
-        for (CalendarContents content : contents) {
-            readable(content).stream()
-                    .filter(event -> !isDeclined(event))
-                    .map(event -> toDto(content.calendar(), event, workMeetings.get(event.getId())))
-                    .forEach(events::add);
-        }
-        meetingRepository.findSavedOnlyInThePlanner(
-                        ownerId, ItemArea.WORK, from.atStartOfDay(), to.plusDays(1).atStartOfDay())
-                .stream()
-                .map(CalendarOverviewService::toDto)
-                .forEach(events::add);
-        events.sort(Comparator.comparing(EventDTO::start).thenComparing(EventDTO::end, Comparator.reverseOrder()));
+        LocalDateTime start = from.atStartOfDay();
+        LocalDateTime until = to.plusDays(1).atStartOfDay();
+        List<CalendarContents> contents = readGoogle(start, until);
+        List<EventDTO> events = eventsIn(contents, start, until).stream()
+                // Google can also give an all-day event from the day before or after, from a calendar in another time zone.
+                .filter(event -> event.start().isBefore(until)
+                        && (event.end().isAfter(start) || !event.start().isBefore(start)))
+                .sorted(Comparator.comparing(EventDTO::start).thenComparing(EventDTO::end, Comparator.reverseOrder()))
+                .toList();
 
         return new CalendarResponseDTO(
                 contents.stream().map(content -> toDto(content.calendar())).toList(),
@@ -75,25 +71,78 @@ public class CalendarOverviewService {
                         .map(content -> nameOf(content.calendar())).toList());
     }
 
-    private List<CalendarContents> readGoogle(LocalDate from, LocalDate to) {
+    private List<CalendarContents> readGoogle(LocalDateTime start, LocalDateTime until) {
         try {
             return googleCalendarService.readCalendars(
-                    from.atStartOfDay(AppTimeZone.DEFAULT).toInstant(),
-                    to.plusDays(1).atStartOfDay(AppTimeZone.DEFAULT).toInstant());
+                    start.atZone(AppTimeZone.DEFAULT).toInstant(), until.atZone(AppTimeZone.DEFAULT).toInstant());
         } catch (IOException e) {
             log.warn("Google calendars could not be read cause={}", e.getClass().getSimpleName());
-            throw new GoogleSyncException("Google Kalender svarar inte just nu. Försök igen om en stund.");
+            throw new GoogleSyncException(isAccessMissing(e)
+                    ? NOT_CONNECTED
+                    : "Google Kalender svarar inte just nu. Försök igen om en stund.");
         }
     }
 
-    // Google only knows that the time is busy. The planner knows what the meeting is about.
-    private Map<String, Meeting> workMeetingsIn(List<CalendarContents> contents, Long ownerId) {
+    // For example when the user did not tick the calendar at the Google login.
+    private static boolean isAccessMissing(IOException error) {
+        if (!(error instanceof GoogleJsonResponseException answer)) {
+            return false;
+        }
+        return answer.getStatusCode() == 401 || answer.getStatusCode() == 403
+                && answer.getDetails() != null && answer.getDetails().getErrors() != null
+                && answer.getDetails().getErrors().stream()
+                        .anyMatch(reason -> "insufficientPermissions".equals(reason.getReason()));
+    }
+
+    // Google only knows that the time is busy. The planner knows what the work meeting is about.
+    private List<EventDTO> eventsIn(List<CalendarContents> contents, LocalDateTime start, LocalDateTime until) {
+        Long ownerId = appUserService.getCurrentUser().getId();
         List<String> eventIds = contents.stream()
-                .flatMap(content -> readable(content).stream())
-                .map(Event::getId)
-                .toList();
-        return meetingRepository.findAllByOwnerIdAndAreaAndGoogleEventIdIn(ownerId, ItemArea.WORK, eventIds).stream()
+                .flatMap(content -> readable(content).stream()).map(Event::getId).toList();
+        Map<String, Meeting> meetingsInGoogle = meetingRepository
+                .findAllByOwnerIdAndAreaAndGoogleEventIdIn(ownerId, ItemArea.WORK, eventIds).stream()
                 .collect(Collectors.toMap(Meeting::getGoogleEventId, meeting -> meeting, (first, second) -> first));
+        List<Meeting> onlyInPlanner = new ArrayList<>(
+                meetingRepository.findAllBetween(ownerId, ItemArea.WORK, start, until));
+        if (isWorkCalendarRead(contents)) {
+            // A meeting that was in Google is shown where Google has it now, or not at all if it was removed there.
+            onlyInPlanner.removeIf(meeting -> meeting.getGoogleEventId() != null);
+        }
+
+        List<EventDTO> events = new ArrayList<>();
+        for (CalendarContents content : contents) {
+            boolean isWork = googleCalendarService.isWorkCalendar(content.calendar());
+            for (Event event : readable(content)) {
+                if (isDeclined(event)) {
+                    continue;
+                }
+                Meeting meeting = meetingsInGoogle.get(event.getId());
+                if (meeting == null && isWork) {
+                    meeting = takeMeetingAtTheSameTime(onlyInPlanner, event);
+                }
+                events.add(toDto(content.calendar(), event, meeting));
+            }
+        }
+        onlyInPlanner.stream().map(CalendarOverviewService::toDto).forEach(events::add);
+        return events;
+    }
+
+    private boolean isWorkCalendarRead(List<CalendarContents> contents) {
+        return contents.stream().anyMatch(content ->
+                content.events() != null && googleCalendarService.isWorkCalendar(content.calendar()));
+    }
+
+    // Meetings from before the planner saved the event id can only be recognised by their time.
+    private static Meeting takeMeetingAtTheSameTime(List<Meeting> meetings, Event event) {
+        if (!Mapper.BUSY_TITLE.equals(event.getSummary())) {
+            return null;
+        }
+        Meeting match = meetings.stream()
+                .filter(meeting -> meeting.getStartTimestamp().equals(toLocal(event.getStart()))
+                        && meeting.getEndTimestamp().equals(endOf(event)))
+                .findFirst().orElse(null);
+        meetings.remove(match);
+        return match;
     }
 
     private static List<Event> readable(CalendarContents content) {
@@ -114,13 +163,11 @@ public class CalendarOverviewService {
     }
 
     private static EventDTO toDto(CalendarListEntry calendar, Event event, Meeting workMeeting) {
-        LocalDateTime start = toLocal(event.getStart());
-        LocalDateTime end = event.getEnd() == null ? start : toLocal(event.getEnd());
         return new EventDTO(
                 calendar.getId(),
                 workMeeting == null ? event.getSummary() : workMeeting.getTitle(),
-                start,
-                end,
+                toLocal(event.getStart()),
+                endOf(event),
                 event.getStart().getDate() != null,
                 workMeeting == null ? null : ItemArea.WORK);
     }
@@ -131,6 +178,10 @@ public class CalendarOverviewService {
         boolean allDay = start.isBefore(end)
                 && start.toLocalTime().equals(LocalTime.MIDNIGHT) && end.toLocalTime().equals(LocalTime.MIDNIGHT);
         return new EventDTO(null, meeting.getTitle(), start, end, allDay, ItemArea.WORK);
+    }
+
+    private static LocalDateTime endOf(Event event) {
+        return toLocal(event.getEnd() == null ? event.getStart() : event.getEnd());
     }
 
     // A day without a time is the same day everywhere, so it must not be moved between time zones.

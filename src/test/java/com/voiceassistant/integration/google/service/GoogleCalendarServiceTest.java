@@ -129,6 +129,17 @@ class GoogleCalendarServiceTest {
     }
 
     @Test
+    void aHiddenCalendarIsLeftOutUnlessItIsTheWorkCalendar() throws Exception {
+        List<CalendarContents> contents = service("""
+                {"items":[{"id":"me"},{"id":"old","summary":"Gammal","hidden":true},
+                          {"id":"work-id","summary":"Jobb - blockerad tid","hidden":true}]}
+                """).readCalendars(FROM, UNTIL);
+
+        assertThat(requests.get(0)).contains("showHidden=true");
+        assertThat(contents).extracting(content -> content.calendar().getId()).containsExactly("me", "work-id");
+    }
+
+    @Test
     void asksOnlyForTheChosenTimeAndWhatThePlannerShows() throws Exception {
         service("{\"items\":[{\"id\":\"me\"}]}").readCalendars(FROM, UNTIL);
 

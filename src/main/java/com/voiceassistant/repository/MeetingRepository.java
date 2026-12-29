@@ -20,10 +20,10 @@ public interface MeetingRepository extends JpaRepository<Meeting, Long> {
 
     @Query("""
             select meeting from Meeting meeting
-            where meeting.owner.id = :ownerId and meeting.area = :area and meeting.googleEventId is null
+            where meeting.owner.id = :ownerId and meeting.area = :area
               and meeting.startTimestamp < :until and meeting.endTimestamp > :from
             """)
-    List<Meeting> findSavedOnlyInThePlanner(
+    List<Meeting> findAllBetween(
             @Param("ownerId") Long ownerId,
             @Param("area") ItemArea area,
             @Param("from") LocalDateTime from,

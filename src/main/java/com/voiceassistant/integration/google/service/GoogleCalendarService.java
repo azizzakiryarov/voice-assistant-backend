@@ -46,11 +46,13 @@ public class GoogleCalendarService {
 
     /**
      * Every calendar in the user's list, with its events from one point in time to another. A calendar that can
-     * not be read does not stop the others.
+     * not be read does not stop the others. The work calendar is read even if the user has hidden it in Google.
      */
     public List<CalendarContents> readCalendars(Instant from, Instant until) throws IOException {
         Calendar calendarService = currentUserCalendarClient();
-        List<CalendarListEntry> calendars = listCalendars(calendarService, request -> { });
+        List<CalendarListEntry> calendars = listCalendars(calendarService, request -> request.setShowHidden(true)).stream()
+                .filter(calendar -> !Boolean.TRUE.equals(calendar.getHidden()) || isWorkCalendar(calendar))
+                .toList();
         // One request per calendar, at the same time, so that ten calendars take as long as one.
         List<Future<CalendarContents>> answers;
         try (ExecutorService requests = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -120,7 +122,7 @@ public class GoogleCalendarService {
 
     private String findWorkCalendarId(Calendar calendarService) throws IOException {
         return listCalendars(calendarService, request -> request.setMinAccessRole("writer").setShowHidden(true)).stream()
-                .filter(calendar -> isWorkCalendar(calendar.getSummary()) || isWorkCalendar(calendar.getSummaryOverride()))
+                .filter(this::isWorkCalendar)
                 .map(CalendarListEntry::getId)
                 .findFirst()
                 .orElseThrow(() -> new WorkCalendarNotFoundException(workCalendarName));
@@ -138,6 +140,10 @@ public class GoogleCalendarService {
             pageToken = page.getNextPageToken();
         } while (pageToken != null);
         return calendars;
+    }
+
+    public boolean isWorkCalendar(CalendarListEntry calendar) {
+        return isWorkCalendar(calendar.getSummary()) || isWorkCalendar(calendar.getSummaryOverride());
     }
 
     private boolean isWorkCalendar(String name) {

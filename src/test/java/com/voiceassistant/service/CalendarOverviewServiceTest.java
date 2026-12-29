@@ -1,5 +1,9 @@
 package com.voiceassistant.service;
 
+import com.google.api.client.googleapis.json.GoogleJsonError;
+import com.google.api.client.googleapis.json.GoogleJsonResponseException;
+import com.google.api.client.http.HttpHeaders;
+import com.google.api.client.http.HttpResponseException;
 import com.google.api.client.util.DateTime;
 import com.google.api.services.calendar.model.CalendarListEntry;
 import com.google.api.services.calendar.model.Event;
@@ -56,6 +60,7 @@ class CalendarOverviewServiceTest {
         user.setId(5L);
         when(users.getCurrentUser()).thenReturn(user);
         when(google.hasCurrentUserCalendarToken()).thenReturn(true);
+        when(google.isWorkCalendar(WORK)).thenReturn(true);
     }
 
     @Test
@@ -95,9 +100,7 @@ class CalendarOverviewServiceTest {
 
     @Test
     void anAllDayEventKeepsItsDaysAndComesFirst() throws IOException {
-        Event trip = new Event().setId("f2").setSummary("Sportlov")
-                .setStart(new EventDateTime().setDate(new DateTime("2027-03-04")))
-                .setEnd(new EventDateTime().setDate(new DateTime("2027-03-06")));
+        Event trip = allDay("Sportlov", "2027-03-04", "2027-03-06");
         googleHas(new CalendarContents(FAMILY,
                 List.of(event("f1", "Nattbuss", "2027-03-04T00:00:00+01:00", "2027-03-04T01:00:00+01:00"), trip)));
 
@@ -111,8 +114,7 @@ class CalendarOverviewServiceTest {
         googleHas(new CalendarContents(WORK, List.of(
                 event("block-1", "Upptagen", "2027-03-04T09:00:00+01:00", "2027-03-04T10:00:00+01:00"),
                 event("other", "Upptagen", "2027-03-04T11:00:00+01:00", "2027-03-04T12:00:00+01:00"))));
-        Meeting meeting = workMeeting("Lönesamtal med Anna", DAY.atTime(9, 0), DAY.atTime(10, 0));
-        meeting.setGoogleEventId("block-1");
+        Meeting meeting = inGoogle("block-1", workMeeting("Lönesamtal med Anna", DAY.atTime(9, 0), DAY.atTime(10, 0)));
         when(meetings.findAllByOwnerIdAndAreaAndGoogleEventIdIn(eq(5L), eq(ItemArea.WORK), argThat(has("block-1"))))
                 .thenReturn(List.of(meeting));
 
@@ -123,15 +125,56 @@ class CalendarOverviewServiceTest {
 
     @Test
     void aWorkMeetingThatNeverReachedGoogleIsStillShown() throws IOException {
-        googleHas(new CalendarContents(FAMILY, List.of()));
-        when(meetings.findSavedOnlyInThePlanner(5L, ItemArea.WORK, DAY.atStartOfDay(), DAY.plusDays(1).atStartOfDay()))
-                .thenReturn(List.of(
-                        workMeeting("Budget", DAY.atTime(13, 0), DAY.atTime(14, 0)),
-                        workMeeting("Konferens", DAY.atStartOfDay(), DAY.plusDays(1).atStartOfDay())));
+        googleHas(new CalendarContents(WORK, List.of()));
+        plannerHas(
+                workMeeting("Budget", DAY.atTime(13, 0), DAY.atTime(14, 0)),
+                workMeeting("Konferens", DAY.atStartOfDay(), DAY.plusDays(1).atStartOfDay()));
 
         assertThat(service.read(DAY, DAY).events()).containsExactly(
                 new EventDTO(null, "Konferens", DAY.atStartOfDay(), DAY.plusDays(1).atStartOfDay(), true, ItemArea.WORK),
                 new EventDTO(null, "Budget", DAY.atTime(13, 0), DAY.atTime(14, 0), false, ItemArea.WORK));
+    }
+
+    @Test
+    void aWorkMeetingFromBeforeTheEventIdWasSavedIsShownOnce() throws IOException {
+        googleHas(new CalendarContents(WORK, List.of(
+                event("old-block", "Upptagen", "2027-03-04T09:00:00+01:00", "2027-03-04T10:00:00+01:00"),
+                event("other", "Upptagen", "2027-03-04T09:00:00+01:00", "2027-03-04T10:00:00+01:00"))));
+        plannerHas(workMeeting("Lönesamtal med Anna", DAY.atTime(9, 0), DAY.atTime(10, 0)));
+
+        assertThat(service.read(DAY, DAY).events()).extracting(EventDTO::title)
+                .containsExactly("Lönesamtal med Anna", "Upptagen");
+    }
+
+    @Test
+    void aWorkMeetingIsShownWhereGoogleHasItNow() throws IOException {
+        googleHas(new CalendarContents(WORK, List.of()));
+        plannerHas(inGoogle("moved-or-removed", workMeeting("Budget", DAY.atTime(13, 0), DAY.atTime(14, 0))));
+
+        assertThat(service.read(DAY, DAY).events()).isEmpty();
+    }
+
+    @Test
+    void workMeetingsAreShownFromThePlannerWhenTheWorkCalendarCannotBeRead() throws IOException {
+        plannerHas(inGoogle("block-1", workMeeting("Budget", DAY.atTime(13, 0), DAY.atTime(14, 0))));
+
+        googleHas(new CalendarContents(FAMILY, List.of()), new CalendarContents(WORK, null));
+        assertThat(service.read(DAY, DAY).events()).extracting(EventDTO::title).containsExactly("Budget");
+
+        googleHas(new CalendarContents(FAMILY, List.of()));
+        assertThat(service.read(DAY, DAY).events()).extracting(EventDTO::title).containsExactly("Budget");
+    }
+
+    @Test
+    void onlyEventsInTheChosenDaysAreShown() throws IOException {
+        googleHas(new CalendarContents(FAMILY, List.of(
+                allDay("dagen före", "2027-03-03", "2027-03-04"),
+                allDay("hela dagen", "2027-03-04", "2027-03-05"),
+                allDay("dagen efter", "2027-03-05", "2027-03-06"),
+                event("p", "påminnelse vid midnatt", "2027-03-04T00:00:00+01:00", "2027-03-04T00:00:00+01:00"))));
+
+        assertThat(service.read(DAY, DAY).events()).extracting(EventDTO::title)
+                .containsExactly("hela dagen", "påminnelse vid midnatt");
     }
 
     @Test
@@ -162,6 +205,23 @@ class CalendarOverviewServiceTest {
                 .isInstanceOf(GoogleSyncException.class).hasMessageContaining("svarar inte");
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "401,authError,inte ansluten",
+            "403,insufficientPermissions,inte ansluten",
+            "403,rateLimitExceeded,svarar inte"})
+    void onlyMissingAccessAsksTheUserToLogInAgain(int status, String reason, String message) throws IOException {
+        GoogleJsonError details = new GoogleJsonError();
+        GoogleJsonError.ErrorInfo info = new GoogleJsonError.ErrorInfo();
+        info.setReason(reason);
+        details.setErrors(List.of(info));
+        when(google.readCalendars(any(), any())).thenThrow(new GoogleJsonResponseException(
+                new HttpResponseException.Builder(status, reason, new HttpHeaders()), details));
+
+        assertThatThrownBy(() -> service.read(DAY, DAY))
+                .isInstanceOf(GoogleSyncException.class).hasMessageContaining(message);
+    }
+
     @Test
     void aMissingConnectionIsExplained() throws IOException {
         when(google.hasCurrentUserCalendarToken()).thenReturn(false);
@@ -186,6 +246,22 @@ class CalendarOverviewServiceTest {
 
     private void googleHas(CalendarContents... contents) throws IOException {
         when(google.readCalendars(any(), any())).thenReturn(List.of(contents));
+    }
+
+    private void plannerHas(Meeting... saved) {
+        when(meetings.findAllBetween(5L, ItemArea.WORK, DAY.atStartOfDay(), DAY.plusDays(1).atStartOfDay()))
+                .thenReturn(List.of(saved));
+    }
+
+    private static Meeting inGoogle(String eventId, Meeting meeting) {
+        meeting.setGoogleEventId(eventId);
+        return meeting;
+    }
+
+    private static Event allDay(String title, String firstDay, String dayAfter) {
+        return new Event().setId(title).setSummary(title)
+                .setStart(new EventDateTime().setDate(new DateTime(firstDay)))
+                .setEnd(new EventDateTime().setDate(new DateTime(dayAfter)));
     }
 
     private static org.mockito.ArgumentMatcher<Collection<String>> has(String id) {

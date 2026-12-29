@@ -54,19 +54,18 @@ class MeetingRepositoryIT {
     }
 
     @Test
-    void findsTheUsersOwnWorkMeetingsThatAreNotInGoogle() {
+    void findsTheUsersOwnWorkMeetingsBetweenTwoTimes() {
         LocalDateTime nine = DAY.atTime(9, 0);
         LocalDateTime ten = DAY.atTime(10, 0);
         save(user, ItemArea.WORK, null, "ends at midnight before", DAY.minusDays(1).atTime(22, 0), DAY.atStartOfDay());
         save(user, ItemArea.WORK, null, "passes midnight", DAY.minusDays(1).atTime(22, 0), DAY.atTime(1, 0));
-        save(user, ItemArea.WORK, null, "in the day", nine, ten);
+        save(user, ItemArea.WORK, "block-1", "in the day", nine, ten);
         save(user, ItemArea.WORK, null, "next day", DAY.plusDays(1).atStartOfDay(), DAY.plusDays(1).atTime(1, 0));
-        save(user, ItemArea.WORK, "block-1", "in Google", nine, ten);
         save(user, ItemArea.PRIVATE, null, "private", nine, ten);
         save(user, null, null, "from before the choice", nine, ten);
         save(someoneElse, ItemArea.WORK, null, "someone else's", nine, ten);
 
-        assertThat(meetings.findSavedOnlyInThePlanner(
+        assertThat(meetings.findAllBetween(
                 user.getId(), ItemArea.WORK, DAY.atStartOfDay(), DAY.plusDays(1).atStartOfDay()))
                 .extracting(Meeting::getTitle).containsExactlyInAnyOrder("passes midnight", "in the day");
     }
