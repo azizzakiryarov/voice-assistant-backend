@@ -26,6 +26,7 @@ import com.voiceassistant.repository.MeetingRepository;
 import com.voiceassistant.repository.TodoRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -40,6 +41,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -361,6 +363,7 @@ class TextAnalysisServiceTest {
     @Test
     void approvedWorkItemsSendOnlyTheTimeToGoogle() throws IOException {
         connectGoogle();
+        when(googleCalendarService.createWorkBlock(any(), any(), anyBoolean())).thenReturn("block-1", "block-2");
 
         var response = service.approve(new TextAnalysisApprovalRequestDTO(
                 List.of(workEvent("2027-01-11T10:00:00+01:00", false), workEvent("2027-01-12", true)),
@@ -374,6 +377,9 @@ class TextAnalysisServiceTest {
         verify(googleCalendarService, never()).createEvent(any());
         verify(googleTasksService, never()).createTaskIfConnected(any());
         assertThat(response.googleCalendarSyncedCount()).isEqualTo(2);
+        ArgumentCaptor<Meeting> saved = ArgumentCaptor.forClass(Meeting.class);
+        verify(meetingRepository, times(2)).save(saved.capture());
+        assertThat(saved.getAllValues()).extracting(Meeting::getGoogleEventId).containsExactly("block-1", "block-2");
         assertThat(response.warnings()).isEmpty();
         assertThat(response.createdEvents()).extracting(MeetingResponseDTO::getArea).containsOnly(ItemArea.WORK);
         assertThat(response.createdEvents()).extracting(MeetingResponseDTO::getDescription).containsOnly("Ny lön");

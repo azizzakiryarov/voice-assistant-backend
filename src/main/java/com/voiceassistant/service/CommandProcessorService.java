@@ -489,10 +489,12 @@ public class CommandProcessorService {
         String message = null;
         try {
             if (meeting.getArea() == ItemArea.WORK) {
-                googleCalendarService.createWorkBlock(meeting.getStartTimestamp(), meeting.getEndTimestamp(), false);
+                saved.setGoogleEventId(googleCalendarService.createWorkBlock(
+                        meeting.getStartTimestamp(), meeting.getEndTimestamp(), false));
             } else {
-                googleCalendarService.createEvent(Mapper.mapMeetingToEvent(meeting, email));
+                saved.setGoogleEventId(googleCalendarService.createEvent(Mapper.mapMeetingToEvent(meeting, email)));
             }
+            saved = meetingRepository.save(saved);
             googleSynced = true;
         } catch (WorkCalendarNotFoundException e) {
             message = e.getMessage();
@@ -534,7 +536,7 @@ public class CommandProcessorService {
         }
         meeting.setOwner(appUserService.getCurrentUser());
         try {
-            googleCalendarService.createEvent(Mapper.mapMeetingToEvent(meeting, email));
+            meeting.setGoogleEventId(googleCalendarService.createEvent(Mapper.mapMeetingToEvent(meeting, email)));
         } catch (IOException e) {
             return ResponseEntity.badRequest().body(Map.of("message", "Failed to save meeting to Google Calendar: " + e.getMessage()));
         }

@@ -25,6 +25,7 @@ import com.voiceassistant.repository.MeetingRepository;
 import com.voiceassistant.repository.TodoRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -43,6 +44,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -407,11 +409,15 @@ class CommandProcessorServiceTest {
     @Test
     void approveWorkMeetingSendsOnlyTheTimeToGoogle() throws IOException {
         when(meetingRepository.save(any(Meeting.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(googleCalendarService.createWorkBlock(any(), any(), anyBoolean())).thenReturn("block-1");
 
         VoiceCommandApprovalResponseDTO body = approve(workMeeting());
 
         verify(googleCalendarService).createWorkBlock(
                 LocalDateTime.of(2027, 1, 11, 10, 0), LocalDateTime.of(2027, 1, 11, 11, 0), false);
+        ArgumentCaptor<Meeting> saved = ArgumentCaptor.forClass(Meeting.class);
+        verify(meetingRepository, times(2)).save(saved.capture());
+        assertThat(saved.getValue().getGoogleEventId()).isEqualTo("block-1");
         verify(googleCalendarService, never()).createEvent(any());
         assertThat(body.isGoogleSynced()).isTrue();
         assertThat(((MeetingResponseDTO) body.getSaved()).getArea()).isEqualTo(ItemArea.WORK);

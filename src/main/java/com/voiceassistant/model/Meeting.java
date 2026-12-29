@@ -25,6 +25,9 @@ public class Meeting {
     private String location;
     private LocalDateTime startTimestamp;
     private LocalDateTime endTimestamp;
+    /** The event in Google Calendar, or null if there is none or if it was created before the id was saved. */
+    @JsonIgnore // only for the server: the language model must not set it, and the app does not need it
+    private String googleEventId;
     @OneToMany(cascade = CascadeType.ALL)
     private List<Participants> participants;
 

@@ -27,6 +27,7 @@ class EncryptedColumnsTest {
     // Technical values and the Google account used for signing in. None of these hold the user's own text.
     private static final Set<String> READABLE_ON_PURPOSE = Set.of(
             "TodoItem.googleTaskId", "TodoItem.googleTaskListId", "TodoItem.googlePosition", "TodoItem.syncStatus",
+            "Meeting.googleEventId",
             "AppUser.googleSubject", "AppUser.email", "AppUser.name", "AppUser.pictureUrl",
             "GoogleRefreshToken.googleSubject");
 

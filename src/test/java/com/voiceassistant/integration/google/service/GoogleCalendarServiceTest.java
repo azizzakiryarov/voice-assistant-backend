@@ -16,11 +16,16 @@ import com.voiceassistant.integration.google.login.GoogleAccessTokenService;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -30,8 +35,12 @@ import static org.mockito.Mockito.when;
 
 class GoogleCalendarServiceTest {
 
-    private final List<String> requests = new ArrayList<>();
-    private final List<String> bodies = new ArrayList<>();
+    private static final Instant FROM = Instant.parse("2027-03-03T23:00:00Z");
+    private static final Instant UNTIL = Instant.parse("2027-03-04T23:00:00Z");
+
+    // The calendars are read at the same time.
+    private final List<String> requests = Collections.synchronizedList(new ArrayList<>());
+    private final List<String> bodies = Collections.synchronizedList(new ArrayList<>());
 
     @Test
     void createEventAsksGoogleToEmailInvitationsToGuests() throws Exception {
@@ -89,7 +98,75 @@ class GoogleCalendarServiceTest {
         assertThat(requests).hasSize(1);
     }
 
+    @Test
+    void createdEventsReturnTheirIdInGoogle() throws Exception {
+        GoogleCalendarService service = service("{\"items\":[{\"id\":\"work-id\",\"summary\":\"Jobb - blockerad tid\"}]}");
+
+        assertThat(service.createEvent(new Event())).isEqualTo("evt-1");
+        assertThat(service.createWorkBlock(
+                LocalDateTime.of(2027, 1, 11, 10, 0), LocalDateTime.of(2027, 1, 11, 11, 0), false)).isEqualTo("evt-1");
+    }
+
+    @Test
+    void readsEveryCalendarAndEveryPage() throws Exception {
+        List<CalendarContents> contents = service(url -> {
+            if (url.contains("/calendarList")) {
+                return ok(url.contains("pageToken=list-2")
+                        ? "{\"items\":[{\"id\":\"family\",\"summary\":\"Familj\"}]}"
+                        : "{\"items\":[{\"id\":\"me\",\"summary\":\"Jag\"}],\"nextPageToken\":\"list-2\"}");
+            }
+            if (url.contains("/calendars/family/")) {
+                return ok("{\"items\":[{\"id\":\"f1\"}]}");
+            }
+            return ok(url.contains("pageToken=events-2")
+                    ? "{\"items\":[{\"id\":\"m2\"}]}"
+                    : "{\"items\":[{\"id\":\"m1\"}],\"nextPageToken\":\"events-2\"}");
+        }).readCalendars(FROM, UNTIL);
+
+        assertThat(contents).extracting(content -> content.calendar().getId()).containsExactly("me", "family");
+        assertThat(contents.get(0).events()).extracting(Event::getId).containsExactly("m1", "m2");
+        assertThat(contents.get(1).events()).extracting(Event::getId).containsExactly("f1");
+    }
+
+    @Test
+    void asksOnlyForTheChosenTimeAndWhatThePlannerShows() throws Exception {
+        service("{\"items\":[{\"id\":\"me\"}]}").readCalendars(FROM, UNTIL);
+
+        assertThat(requests).hasSize(2).allSatisfy(request -> assertThat(request).startsWith("GET "));
+        assertThat(URLDecoder.decode(requests.get(1), StandardCharsets.UTF_8))
+                .contains("timeMin=2027-03-03T23:00:00.000Z", "timeMax=2027-03-04T23:00:00.000Z", "singleEvents=true")
+                .contains("fields=nextPageToken,items(id,summary,start,end,attendees(self,responseStatus))");
+    }
+
+    @Test
+    void oneCalendarThatCannotBeReadDoesNotStopTheOthers() throws Exception {
+        List<CalendarContents> contents = service(url -> {
+            if (url.contains("/calendarList")) {
+                return ok("{\"items\":[{\"id\":\"broken\"},{\"id\":\"me\"}]}");
+            }
+            return url.contains("/calendars/broken/") ? ok("{}").setStatusCode(404) : ok("{\"items\":[{\"id\":\"m1\"}]}");
+        }).readCalendars(FROM, UNTIL);
+
+        assertThat(contents.get(0).events()).isNull();
+        assertThat(contents.get(1).events()).hasSize(1);
+    }
+
+    @Test
+    void aCalendarListThatCannotBeReadIsAnError() {
+        GoogleCalendarService service = service(url -> ok("{}").setStatusCode(503));
+
+        assertThatThrownBy(() -> service.readCalendars(FROM, UNTIL)).isInstanceOf(IOException.class);
+    }
+
+    private static MockLowLevelHttpResponse ok(String json) {
+        return new MockLowLevelHttpResponse().setContentType("application/json").setContent(json);
+    }
+
     private GoogleCalendarService service(String calendarList) {
+        return service(url -> ok(url.contains("/calendarList") ? calendarList : "{\"id\":\"evt-1\"}"));
+    }
+
+    private GoogleCalendarService service(Function<String, MockLowLevelHttpResponse> google) {
         MockHttpTransport transport = new MockHttpTransport() {
             @Override
             public LowLevelHttpRequest buildRequest(String method, String url) {
@@ -98,9 +175,7 @@ class GoogleCalendarServiceTest {
                     @Override
                     public MockLowLevelHttpResponse execute() throws IOException {
                         bodies.add(getContentAsString());
-                        return new MockLowLevelHttpResponse()
-                                .setContentType("application/json")
-                                .setContent(url.contains("/calendarList") ? calendarList : "{\"id\":\"evt-1\"}");
+                        return google.apply(url);
                     }
                 };
             }
