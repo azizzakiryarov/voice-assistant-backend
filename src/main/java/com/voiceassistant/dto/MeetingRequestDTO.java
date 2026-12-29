@@ -1,5 +1,6 @@
 package com.voiceassistant.dto;
 
+import com.voiceassistant.model.ItemArea;
 import com.voiceassistant.model.Participants;
 import lombok.Data;
 
@@ -17,4 +18,6 @@ public class MeetingRequestDTO {
     @NotNull(message = "endTimestamp is required")
     private LocalDateTime endTimestamp;
     private List<Participants> participants;
+    /** Left out: private for a new meeting, unchanged for an existing one. */
+    private ItemArea area;
 }

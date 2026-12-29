@@ -56,6 +56,18 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return new ResponseEntity<>(errorDetails, HttpStatus.BAD_REQUEST);
     }
 
+    @ExceptionHandler(GoogleSyncException.class)
+    public ResponseEntity<ErrorDetails> handleGoogleSyncException(
+            GoogleSyncException exception, WebRequest request) {
+
+        ErrorDetails errorDetails = new ErrorDetails(
+                LocalDateTime.now(),
+                exception.getMessage(),
+                request.getDescription(false));
+
+        return new ResponseEntity<>(errorDetails, HttpStatus.CONFLICT);
+    }
+
     @ExceptionHandler(DateTimeException.class)
     public ResponseEntity<ErrorDetails> handleDateTimeException(
             DateTimeException exception, WebRequest request) {

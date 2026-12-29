@@ -25,7 +25,16 @@ public class TodoItem {
     private OffsetDateTime googleUpdatedAt;
     private String syncStatus;
 
+    @Enumerated(EnumType.STRING)
+    @Column(length = 16)
+    private ItemArea area;
+
     @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     private AppUser owner;
+
+    /** Items saved before the choice existed are private. */
+    public ItemArea getArea() {
+        return area == null ? ItemArea.PRIVATE : area;
+    }
 }

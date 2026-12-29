@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.voiceassistant.dto.GoogleTasksSyncResultDTO;
 import com.voiceassistant.model.AppUser;
+import com.voiceassistant.model.ItemArea;
 import com.voiceassistant.model.SyncStatus;
 import com.voiceassistant.model.TodoItem;
 import com.voiceassistant.repository.TodoRepository;
@@ -88,7 +89,8 @@ public class GoogleTasksService {
     }
 
     public boolean createTaskIfConnected(TodoItem todoItem) {
-        if (!hasCurrentUserTasksToken()) {
+        // Checked here, where the text would leave the server, so that no caller can forget it.
+        if (todoItem.getArea() == ItemArea.WORK || !hasCurrentUserTasksToken()) {
             return false;
         }
 
@@ -120,7 +122,9 @@ public class GoogleTasksService {
     }
 
     public boolean updateTaskIfLinked(TodoItem todoItem) {
-        if (todoItem.getGoogleTaskId() == null || !hasCurrentUserTasksToken()) {
+        if (todoItem.getArea() == ItemArea.WORK
+                || todoItem.getGoogleTaskId() == null
+                || !hasCurrentUserTasksToken()) {
             return false;
         }
 
@@ -150,22 +154,28 @@ public class GoogleTasksService {
         }
 
         try {
-            restTemplate.exchange(
-                    taskUrl,
-                    HttpMethod.DELETE,
-                    authorizedRequest(),
-                    Void.class,
-                    todoItem.getGoogleTaskListId(),
-                    todoItem.getGoogleTaskId());
-            return true;
-        } catch (HttpClientErrorException.NotFound e) {
-            // Already removed in Google, which is the state we wanted.
+            HttpEntity<Void> requestEntity = authorizedRequest();
+            if (!deleteTask(todoItem.getGoogleTaskListId(), todoItem.getGoogleTaskId(), requestEntity)) {
+                // Removed in Google already, or moved to another list where it still holds the text.
+                for (JsonNode taskList : getJson(tasksBaseUrl + "/users/@me/lists", requestEntity).path("items")) {
+                    deleteTask(textOrNull(taskList, "id"), todoItem.getGoogleTaskId(), requestEntity);
+                }
+            }
             return true;
         } catch (HttpStatusCodeException e) {
             log.warn("Google Tasks delete failed for todo id={} status={}", todoItem.getId(), e.getStatusCode());
             return false;
         } catch (Exception e) {
             log.warn("Google Tasks delete failed for todo id={} cause={}", todoItem.getId(), e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    private boolean deleteTask(String taskListId, String taskId, HttpEntity<Void> requestEntity) {
+        try {
+            restTemplate.exchange(taskUrl, HttpMethod.DELETE, requestEntity, Void.class, taskListId, taskId);
+            return true;
+        } catch (HttpClientErrorException.NotFound e) {
             return false;
         }
     }

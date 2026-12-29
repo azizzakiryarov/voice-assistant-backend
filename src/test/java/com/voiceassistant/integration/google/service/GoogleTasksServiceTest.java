@@ -3,6 +3,7 @@ package com.voiceassistant.integration.google.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.voiceassistant.dto.GoogleTasksSyncResultDTO;
 import com.voiceassistant.model.AppUser;
+import com.voiceassistant.model.ItemArea;
 import com.voiceassistant.model.TodoItem;
 import com.voiceassistant.repository.TodoRepository;
 import com.voiceassistant.service.AppUserService;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
@@ -28,14 +30,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
+import static org.springframework.http.HttpStatus.NOT_FOUND;
+import static org.springframework.http.HttpStatus.NO_CONTENT;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
-import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
-import static org.springframework.http.HttpStatus.NOT_FOUND;
-import static org.springframework.http.HttpStatus.NO_CONTENT;
 
 class GoogleTasksServiceTest {
 
@@ -213,8 +215,38 @@ class GoogleTasksServiceTest {
     void deleteTreatsAlreadyRemovedTaskAsDone() {
         google.expect(requestTo(BASE_URL + "/lists/real-list/tasks/task-1"))
                 .andRespond(withStatus(NOT_FOUND));
+        expectListsAndDelete("real-list", NOT_FOUND);
 
         assertThat(service.deleteTaskIfLinked(todo(7L, "task-1", "real-list"))).isTrue();
+        google.verify();
+    }
+
+    @Test
+    void deleteFindsTaskThatTheUserMovedToAnotherList() {
+        google.expect(requestTo(BASE_URL + "/lists/old-list/tasks/task-1"))
+                .andRespond(withStatus(NOT_FOUND));
+        expectListsAndDelete("real-list", NO_CONTENT);
+
+        assertThat(service.deleteTaskIfLinked(todo(7L, "task-1", "old-list"))).isTrue();
+        google.verify();
+    }
+
+    @Test
+    void deleteFailsWhenTheOtherListsCannotBeChecked() {
+        google.expect(requestTo(BASE_URL + "/lists/old-list/tasks/task-1"))
+                .andRespond(withStatus(NOT_FOUND));
+        google.expect(requestTo(BASE_URL + "/users/@me/lists"))
+                .andRespond(withStatus(INTERNAL_SERVER_ERROR));
+
+        assertThat(service.deleteTaskIfLinked(todo(7L, "task-1", "old-list"))).isFalse();
+    }
+
+    private void expectListsAndDelete(String listId, HttpStatus status) {
+        google.expect(requestTo(BASE_URL + "/users/@me/lists"))
+                .andRespond(withSuccess(LISTS_RESPONSE, MediaType.APPLICATION_JSON));
+        google.expect(requestTo(BASE_URL + "/lists/" + listId + "/tasks/task-1"))
+                .andExpect(method(HttpMethod.DELETE))
+                .andRespond(withStatus(status));
     }
 
     private void expectImportOf(String task) {
@@ -234,5 +266,16 @@ class GoogleTasksServiceTest {
         todo.setGoogleTaskId(googleTaskId);
         todo.setGoogleTaskListId(googleTaskListId);
         return todo;
+    }
+
+    @Test
+    void workTodoNeverReachesGoogle() {
+        TodoItem work = todo(7L, "task-1", "real-list");
+        work.setArea(ItemArea.WORK);
+
+        // The mock server fails on any request, since none is expected.
+        assertThat(service.createTaskIfConnected(work)).isFalse();
+        assertThat(service.updateTaskIfLinked(work)).isFalse();
+        google.verify();
     }
 }

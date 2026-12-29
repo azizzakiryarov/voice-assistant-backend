@@ -3,8 +3,8 @@
 name: CI
 
 on:
+  # Every pull request, including one that builds on another branch than main.
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 

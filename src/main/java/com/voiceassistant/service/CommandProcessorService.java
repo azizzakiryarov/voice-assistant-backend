@@ -7,10 +7,12 @@ import com.voiceassistant.dto.VoiceCommandApprovalRequestDTO;
 import com.voiceassistant.dto.VoiceCommandApprovalResponseDTO;
 import com.voiceassistant.dto.VoiceCommandPreviewDTO;
 import com.voiceassistant.dto.VoiceCommandType;
+import com.voiceassistant.exception.WorkCalendarNotFoundException;
 import com.voiceassistant.integration.google.service.GoogleCalendarService;
 import com.voiceassistant.integration.google.service.GoogleTasksService;
 import com.voiceassistant.mapper.Mapper;
 import com.voiceassistant.model.AppUser;
+import com.voiceassistant.model.ItemArea;
 import com.voiceassistant.model.Meeting;
 import com.voiceassistant.model.Participants;
 import com.voiceassistant.model.SyncStatus;
@@ -439,6 +441,7 @@ public class CommandProcessorService {
         todoItem.setCompleted(request.isCompleted());
         todoItem.setOwner(owner);
         todoItem.setSyncStatus(SyncStatus.LOCAL.name());
+        todoItem.setArea(request.getArea());
 
         TodoItem saved = todoRepository.save(todoItem);
         boolean googleSynced = googleTasksService.createTaskIfConnected(saved);
@@ -446,7 +449,7 @@ public class CommandProcessorService {
         response.setType(VoiceCommandType.TODO);
         response.setSaved(Mapper.toTodoResponse(saved));
         response.setGoogleSynced(googleSynced);
-        response.setGoogleService("GOOGLE_TASKS");
+        response.setGoogleService(saved.getArea() == ItemArea.WORK ? null : "GOOGLE_TASKS");
         return ResponseEntity.ok(response);
     }
 
@@ -462,6 +465,7 @@ public class CommandProcessorService {
         meeting.setEndTimestamp(request.getEndTimestamp());
         meeting.setParticipants(request.getParticipants());
         meeting.setOwner(owner);
+        meeting.setArea(request.getArea());
 
         if (isMeetingInvalid(meeting)) {
             return ResponseEntity.badRequest().body(Map.of("message", "Meeting details are incomplete"));
@@ -474,9 +478,16 @@ public class CommandProcessorService {
                 .findFirst()
                 .orElse(null);
         boolean googleSynced = false;
+        String message = null;
         try {
-            googleCalendarService.createEvent(Mapper.mapMeetingToEvent(meeting, email));
+            if (meeting.getArea() == ItemArea.WORK) {
+                googleCalendarService.createWorkBlock(meeting.getStartTimestamp(), meeting.getEndTimestamp(), false);
+            } else {
+                googleCalendarService.createEvent(Mapper.mapMeetingToEvent(meeting, email));
+            }
             googleSynced = true;
+        } catch (WorkCalendarNotFoundException e) {
+            message = e.getMessage();
         } catch (IOException e) {
             // The approved command is already persisted locally; surface sync state to the client.
             // Only the exception type is logged: Google error messages can echo event data.
@@ -489,6 +500,7 @@ public class CommandProcessorService {
         response.setSaved(Mapper.toMeetingResponse(saved));
         response.setGoogleSynced(googleSynced);
         response.setGoogleService("GOOGLE_CALENDAR");
+        response.setMessage(message);
         return ResponseEntity.ok(response);
     }
 
