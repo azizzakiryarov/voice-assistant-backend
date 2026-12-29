@@ -11,6 +11,7 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 
+import java.time.Duration;
 import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,7 +27,7 @@ class GoogleLoginRedirectTest {
     private final GoogleAuthorizationRequestResolver resolver =
             new GoogleAuthorizationRequestResolver(new InMemoryClientRegistrationRepository(registration));
     private final OAuth2AuthorizedClientService clients = mock(OAuth2AuthorizedClientService.class);
-    private final GoogleLoginSuccessHandler successHandler = new GoogleLoginSuccessHandler(clients, FRONTEND);
+    private final GoogleLoginSuccessHandler successHandler = new GoogleLoginSuccessHandler(clients, FRONTEND, Duration.ofDays(7));
     private final MockHttpSession session = new MockHttpSession();
 
     @AfterEach
@@ -54,6 +55,7 @@ class GoogleLoginRedirectTest {
         logInWith("lasting");
 
         assertThat(redirectAfterLogin()).isEqualTo(FRONTEND);
+        assertThat(session.getMaxInactiveInterval()).isEqualTo(7 * 24 * 60 * 60);
     }
 
     @Test
@@ -68,6 +70,9 @@ class GoogleLoginRedirectTest {
                 .contains("access_type=offline", "prompt=consent", "login_hint=" + GoogleLoginFixtures.SUBJECT);
 
         assertThat(redirectAfterLogin()).isEqualTo(FRONTEND);
+
+        // The same browser logs in again another day, when Google has refused the saved token.
+        assertThat(redirectAfterLogin()).isEqualTo(redirect);
     }
 
     private MockHttpServletRequest loginRequest(String approve) {

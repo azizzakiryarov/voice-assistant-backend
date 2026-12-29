@@ -3,6 +3,7 @@ package com.voiceassistant.integration.google.login;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
@@ -10,6 +11,7 @@ import org.springframework.security.oauth2.client.authentication.OAuth2Authentic
 import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler;
 
 import java.io.IOException;
+import java.time.Duration;
 
 /**
  * Someone who approved the app before it asked for a lasting login gets no refresh token from Google.
@@ -18,18 +20,25 @@ import java.io.IOException;
 public class GoogleLoginSuccessHandler extends SimpleUrlAuthenticationSuccessHandler {
 
     private final OAuth2AuthorizedClientService authorizedClientService;
+    private final Duration sessionTimeout;
 
-    public GoogleLoginSuccessHandler(OAuth2AuthorizedClientService authorizedClientService, String frontendUrl) {
+    public GoogleLoginSuccessHandler(
+            OAuth2AuthorizedClientService authorizedClientService, String frontendUrl, Duration sessionTimeout) {
         super(frontendUrl);
         setAlwaysUseDefaultTargetUrl(true);
         this.authorizedClientService = authorizedClientService;
+        this.sessionTimeout = sessionTimeout;
     }
 
     @Override
     public void onAuthenticationSuccess(
             HttpServletRequest request, HttpServletResponse response, Authentication authentication)
             throws IOException, ServletException {
-        boolean alreadyAsked = request.getSession().getAttribute(GoogleAuthorizationRequestResolver.APPROVAL_ASKED) != null;
+        HttpSession session = request.getSession();
+        // Only for those who have logged in. Visitors' sessions would otherwise fill the memory.
+        session.setMaxInactiveInterval((int) sessionTimeout.toSeconds());
+        boolean alreadyAsked = session.getAttribute(GoogleAuthorizationRequestResolver.APPROVAL_ASKED) != null;
+        session.removeAttribute(GoogleAuthorizationRequestResolver.APPROVAL_ASKED);
         if (!alreadyAsked && authentication instanceof OAuth2AuthenticationToken login && !isLasting(login)) {
             clearAuthenticationAttributes(request);
             getRedirectStrategy().sendRedirect(request, response, GoogleAuthorizationRequestResolver.BASE_URI

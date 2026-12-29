@@ -5,6 +5,8 @@ import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 
+import java.util.Objects;
+
 /**
  * Keeps access tokens in memory and refresh tokens in the database. Google sends a refresh token only when
  * the user approves the app, so later logins and restarts have to reuse the one that was saved then.
@@ -39,11 +41,29 @@ public class GoogleAuthorizedClientService implements OAuth2AuthorizedClientServ
         memory.saveAuthorizedClient(client, principal);
     }
 
-    /** Called when Google refuses the refresh token, for example because the user has removed the app's access. */
     @Override
     public void removeAuthorizedClient(String registrationId, String principalName) {
-        memory.removeAuthorizedClient(registrationId, principalName);
-        refreshTokens.delete(principalName);
+        OAuth2AuthorizedClient client = memory.loadAuthorizedClient(registrationId, principalName);
+        if (client != null) {
+            forget(client);
+        }
+    }
+
+    /** Removes this login only. The user can have logged in again, on another device, since it was read. */
+    public void forget(OAuth2AuthorizedClient client) {
+        String registrationId = client.getClientRegistration().getRegistrationId();
+        String googleSubject = client.getPrincipalName();
+        OAuth2AuthorizedClient current = memory.loadAuthorizedClient(registrationId, googleSubject);
+        if (current != null && Objects.equals(refreshTokenOf(current), refreshTokenOf(client))) {
+            memory.removeAuthorizedClient(registrationId, googleSubject);
+        }
+        if (client.getRefreshToken() != null) {
+            refreshTokens.delete(googleSubject, refreshTokenOf(client));
+        }
+    }
+
+    private static String refreshTokenOf(OAuth2AuthorizedClient client) {
+        return client.getRefreshToken() == null ? null : client.getRefreshToken().getTokenValue();
     }
 
     private static OAuth2AuthorizedClient withRefreshToken(OAuth2AuthorizedClient client, String refreshToken) {

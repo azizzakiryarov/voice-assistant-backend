@@ -17,12 +17,17 @@ import org.springframework.security.oauth2.client.userinfo.OAuth2UserService;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 
+import java.time.Duration;
+
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
 
     @Value("${app.frontend-url:/}")
     private String frontendUrl;
+
+    @Value("${app.session-timeout:7d}")
+    private Duration sessionTimeout;
 
     @Bean
     public SecurityFilterChain securityFilterChain(
@@ -40,10 +45,13 @@ public class SecurityConfig {
                         .csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler())
                 )
                 .cors(cors -> { })
+                // Never used after login, and it would create a session for every visitor without a login.
+                .requestCache(cache -> cache.disable())
                 .oauth2Login(oauth -> oauth
                         .authorizationEndpoint(endpoint -> endpoint
                                 .authorizationRequestResolver(new GoogleAuthorizationRequestResolver(registrations)))
-                        .successHandler(new GoogleLoginSuccessHandler(authorizedClientService, frontendUrl))
+                        .successHandler(new GoogleLoginSuccessHandler(
+                                authorizedClientService, frontendUrl, sessionTimeout))
                         .failureUrl(frontendUrl)
                 )
                 .logout(logout -> logout

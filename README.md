@@ -152,6 +152,9 @@ voice-assistant-backend/
   *Synka Google Tasks*. Appen skickar sina ändringar direkt.
 - **Omstart loggar ut:** inloggningen i appen finns i minnet, så du får logga in igen efter en ny
   version. Kopplingen till Google finns kvar, krypterad i databasen, och förnyas av sig själv.
+- **Utloggning tar inte bort kopplingen till Google:** ta bort den under
+  [Kopplingar till tredje part](https://myaccount.google.com/connections) i Google-kontot. Då slutar
+  den sparade nyckeln att gälla.
 - **Långsam tolkning:** en liten lokal modell (`llama3.2:1b`) på en Raspberry Pi skriver ungefär fyra
   tokens per sekund. Ett röstkommando tar upp till en minut och en text eller ett foto oftast 2–10
   minuter. Modellen hittar ibland på eller upprepar förslag, och därför granskar du alltid innan

@@ -16,6 +16,13 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Runs against a real PostgreSQL database, see {@code EncryptedTextMigrationIT}. */
@@ -45,7 +52,7 @@ class GoogleRefreshTokenStoreIT {
 
     @AfterEach
     void removeToken() {
-        store.delete(SUBJECT);
+        jdbcTemplate.update("delete from google_refresh_token where google_subject = ?", SUBJECT);
     }
 
     @Test
@@ -64,9 +71,35 @@ class GoogleRefreshTokenStoreIT {
         store.save(SUBJECT, "refused-token");
 
         transaction.executeWithoutResult(change -> {
-            store.delete(SUBJECT);
+            store.delete(SUBJECT, "refused-token");
             change.setRollbackOnly();
         });
+
+        assertThat(store.find(SUBJECT)).isEmpty();
+    }
+
+    @Test
+    void aTokenSavedByANewerLoginIsNotRemoved() {
+        store.save(SUBJECT, "newer-token");
+
+        store.delete(SUBJECT, "refused-token");
+
+        assertThat(store.find(SUBJECT)).contains("newer-token");
+    }
+
+    @Test
+    void requestsThatFindTheSameTokenRefusedCanAllRemoveIt() throws Exception {
+        store.save(SUBJECT, "refused-token");
+
+        try (ExecutorService requests = Executors.newFixedThreadPool(8)) {
+            List<Callable<Void>> removals = Collections.nCopies(8, () -> {
+                store.delete(SUBJECT, "refused-token");
+                return null;
+            });
+            for (Future<Void> removal : requests.invokeAll(removals)) {
+                removal.get(); // Throws if the removal failed.
+            }
+        }
 
         assertThat(store.find(SUBJECT)).isEmpty();
     }

@@ -64,9 +64,22 @@ class GoogleAuthorizedClientServiceTest {
 
         service.removeAuthorizedClient("google", SUBJECT);
 
-        verify(refreshTokens).delete(SUBJECT);
+        verify(refreshTokens).delete(SUBJECT, "from-google");
         OAuth2AuthorizedClient client = service.loadAuthorizedClient("google", SUBJECT);
         assertThat(client).isNull();
+    }
+
+    @Test
+    void aNewerLoginIsKeptWhenAnOlderOneIsForgotten() {
+        when(refreshTokens.find(SUBJECT)).thenReturn(Optional.empty());
+        logInWith("older");
+        OAuth2AuthorizedClient older = service.loadAuthorizedClient("google", SUBJECT);
+        logInWith("newer");
+
+        service.forget(older);
+
+        verify(refreshTokens).delete(SUBJECT, "older");
+        assertThat(refreshTokenInUse()).isEqualTo("newer");
     }
 
     private void logInWith(String refreshToken) {

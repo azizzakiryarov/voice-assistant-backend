@@ -38,8 +38,13 @@ final class GoogleLoginFixtures {
     }
 
     static OAuth2AuthorizedClient client(ClientRegistration registration, Instant expiresAt, String refreshToken) {
+        return client(registration, expiresAt, refreshToken, "first");
+    }
+
+    static OAuth2AuthorizedClient client(
+            ClientRegistration registration, Instant expiresAt, String refreshToken, String token) {
         OAuth2AccessToken accessToken = new OAuth2AccessToken(
-                OAuth2AccessToken.TokenType.BEARER, "first", expiresAt.minusSeconds(3600), expiresAt);
+                OAuth2AccessToken.TokenType.BEARER, token, expiresAt.minusSeconds(3600), expiresAt);
         return new OAuth2AuthorizedClient(registration, SUBJECT, accessToken,
                 refreshToken == null ? null : new OAuth2RefreshToken(refreshToken, null));
     }

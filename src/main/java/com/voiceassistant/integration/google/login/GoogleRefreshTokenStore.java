@@ -26,11 +26,16 @@ public class GoogleRefreshTokenStore {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void save(String googleSubject, String token) {
-        repository.save(new GoogleRefreshToken(googleSubject, token));
+        repository.findForUpdate(googleSubject).ifPresentOrElse(
+                saved -> saved.setToken(token),
+                () -> repository.save(new GoogleRefreshToken(googleSubject, token)));
     }
 
+    /** Does nothing if the token has been replaced or removed already. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void delete(String googleSubject) {
-        repository.deleteById(googleSubject);
+    public void delete(String googleSubject, String token) {
+        repository.findForUpdate(googleSubject)
+                .filter(saved -> saved.getToken().equals(token))
+                .ifPresent(repository::delete);
     }
 }

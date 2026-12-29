@@ -24,7 +24,7 @@ public class GoogleLoginConfig {
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
 
     @Bean
-    public OAuth2AuthorizedClientService authorizedClientService(
+    public GoogleAuthorizedClientService authorizedClientService(
             ClientRegistrationRepository registrations, GoogleRefreshTokenStore refreshTokens) {
         return new GoogleAuthorizedClientService(
                 new InMemoryOAuth2AuthorizedClientService(registrations), refreshTokens);
@@ -43,6 +43,8 @@ public class GoogleLoginConfig {
         manager.setAuthorizedClientProvider(OAuth2AuthorizedClientProviderBuilder.builder()
                 .refreshToken(refresh -> refresh.accessTokenResponseClient(refreshClient))
                 .build());
+        // GoogleAccessTokenService decides what to forget. It knows which token Google refused.
+        manager.setAuthorizationFailureHandler((failure, principal, attributes) -> { });
         return manager;
     }
 

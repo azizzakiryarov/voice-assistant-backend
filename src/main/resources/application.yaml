@@ -59,8 +59,6 @@ server:
   forward-headers-strategy: framework
   servlet:
     session:
-      # Without this, the user has to log in again after 30 minutes without a click.
-      timeout: ${SESSION_TIMEOUT:7d}
       cookie:
         max-age: ${SESSION_TIMEOUT:7d}
         http-only: true
@@ -91,6 +89,8 @@ google:
 
 app:
   frontend-url: ${APP_FRONTEND_URL:/}
+  # Without a click for this long, the user has to log in again.
+  session-timeout: ${SESSION_TIMEOUT:7d}
   encryption:
     # Encrypts the user's text in the database. 32 random bytes in base64: openssl rand -base64 32
     # The application does not start without it, and text cannot be read again if the key is lost.

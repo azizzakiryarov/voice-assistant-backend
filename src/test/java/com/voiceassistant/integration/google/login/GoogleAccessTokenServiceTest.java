@@ -5,7 +5,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
 
@@ -20,6 +19,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -37,7 +37,7 @@ class GoogleAccessTokenServiceTest {
     private int status = 200;
     private String answer = "{\"access_token\":\"second\",\"token_type\":\"Bearer\",\"expires_in\":3600}";
     private ClientRegistration registration;
-    private OAuth2AuthorizedClientService clients;
+    private GoogleAuthorizedClientService clients;
     private GoogleAccessTokenService service;
 
     @BeforeEach
@@ -59,7 +59,7 @@ class GoogleAccessTokenServiceTest {
         when(refreshTokens.find(any())).thenReturn(Optional.empty());
         GoogleLoginConfig config = new GoogleLoginConfig();
         clients = config.authorizedClientService(registrations, refreshTokens);
-        service = new GoogleAccessTokenService(config.authorizedClientManager(registrations, clients, 5));
+        service = new GoogleAccessTokenService(clients, config.authorizedClientManager(registrations, clients, 5));
         SecurityContextHolder.getContext().setAuthentication(GoogleLoginFixtures.login());
     }
 
@@ -96,22 +96,45 @@ class GoogleAccessTokenServiceTest {
         answer = "{\"error\":\"invalid_grant\"}";
 
         assertThat(service.currentAccessToken()).isEmpty();
-        verify(refreshTokens).delete(GoogleLoginFixtures.SUBJECT);
+        verify(refreshTokens).delete(GoogleLoginFixtures.SUBJECT, "revoked");
         assertThat(service.currentAccessToken()).isEmpty();
         assertThat(refreshRequests).hasSize(1);
     }
 
     @Test
-    void theRefreshTokenIsKeptWhenGoogleIsDownForAWhile() {
+    void whenGoogleIsDownTheRefreshTokenIsKeptAndEveryCallDoesNotWaitForAnotherTry() {
         logIn(A_MINUTE_AGO, "lasting");
         status = 503;
         answer = "";
-        assertThat(service.currentAccessToken()).isEmpty();
-        verify(refreshTokens, never()).delete(any());
 
-        status = 200;
-        answer = "{\"access_token\":\"second\",\"token_type\":\"Bearer\",\"expires_in\":3600}";
-        assertThat(service.currentAccessToken()).contains("second");
+        assertThat(service.currentAccessToken()).isEmpty();
+        assertThat(service.currentAccessToken()).isEmpty();
+        assertThat(refreshRequests).hasSize(1);
+        verify(refreshTokens, never()).delete(any(), any());
+
+        logIn(IN_AN_HOUR, "lasting", "after-new-login");
+        assertThat(service.currentAccessToken()).contains("after-new-login");
+    }
+
+    @Test
+    void theLastMinuteOfATokenIsUsedWhenItCanNotBeRenewed() {
+        logIn(Instant.now().plusSeconds(30), "lasting");
+        status = 503;
+        answer = "";
+
+        assertThat(service.currentAccessToken()).contains("first");
+        assertThat(service.currentAccessToken()).contains("first");
+        assertThat(refreshRequests).hasSize(1);
+    }
+
+    @Test
+    void aDatabaseErrorDoesNotStopWhatTheUserIsDoing() {
+        logIn(A_MINUTE_AGO, "revoked");
+        status = 400;
+        answer = "{\"error\":\"invalid_grant\"}";
+        doThrow(new IllegalStateException("database")).when(refreshTokens).delete(any(), any());
+
+        assertThat(service.currentAccessToken()).isEmpty();
     }
 
     @Test
@@ -130,7 +153,12 @@ class GoogleAccessTokenServiceTest {
     }
 
     private void logIn(Instant expiresAt, String refreshToken) {
+        logIn(expiresAt, refreshToken, "first");
+    }
+
+    private void logIn(Instant expiresAt, String refreshToken, String accessToken) {
         clients.saveAuthorizedClient(
-                GoogleLoginFixtures.client(registration, expiresAt, refreshToken), GoogleLoginFixtures.login());
+                GoogleLoginFixtures.client(registration, expiresAt, refreshToken, accessToken),
+                GoogleLoginFixtures.login());
     }
 }
