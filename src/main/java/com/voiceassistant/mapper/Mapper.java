@@ -88,6 +88,7 @@ public class Mapper {
         response.setGoogleUpdatedAt(todoItem.getGoogleUpdatedAt());
         response.setSyncStatus(todoItem.getSyncStatus());
         response.setArea(todoItem.getArea());
+        response.setPriority(todoItem.getPriority());
         return response;
     }
 
