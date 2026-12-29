@@ -18,4 +18,6 @@ public class TodoItemResponseDTO {
     private OffsetDateTime googleUpdatedAt;
     private String syncStatus;
     private ItemArea area;
+    /** 1 to 5 for the todos chosen for the day, otherwise null. */
+    private Integer priority;
 }

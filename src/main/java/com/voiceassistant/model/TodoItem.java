@@ -7,6 +7,7 @@ import lombok.Data;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.Objects;
 
 @Entity
 @Data
@@ -19,6 +20,8 @@ public class TodoItem {
     private String description;
     private LocalDate dueDate;
     private boolean completed;
+    /** Place among the day's chosen todos, where 1 is the most important. Null: not chosen. */
+    private Integer priority;
     private String googleTaskId;
     private String googleTaskListId;
     private String googlePosition;
@@ -32,6 +35,14 @@ public class TodoItem {
     @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     private AppUser owner;
+
+    /** A priority is a place in one day's list, so it does not follow the todo to another day. */
+    public void setDueDate(LocalDate dueDate) {
+        if (!Objects.equals(this.dueDate, dueDate)) {
+            priority = null;
+        }
+        this.dueDate = dueDate;
+    }
 
     /** Items saved before the choice existed are private. */
     public ItemArea getArea() {

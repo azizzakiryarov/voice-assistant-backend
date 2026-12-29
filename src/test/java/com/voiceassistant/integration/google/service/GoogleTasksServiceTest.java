@@ -22,6 +22,8 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -33,6 +35,8 @@ import static org.mockito.Mockito.when;
 import static org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 import static org.springframework.http.HttpStatus.NO_CONTENT;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
@@ -199,6 +203,59 @@ class GoogleTasksServiceTest {
                 .andRespond(withStatus(INTERNAL_SERVER_ERROR));
 
         assertThat(service.updateTaskIfLinked(todo(7L, "task-1", "real-list"))).isFalse();
+    }
+
+    @Test
+    void moveSendsOnlyTheDateAndRemembersWhenGoogleChangedTheTask() {
+        TodoItem todo = todo(7L, "task-1", "real-list");
+        todo.setDueDate(LocalDate.of(2027, 3, 4));
+        google.expect(requestTo(BASE_URL + "/lists/real-list/tasks/task-1"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-HTTP-Method-Override", "PATCH"))
+                .andExpect(content().json("{\"due\":\"2027-03-04T00:00:00Z\"}", true))
+                .andRespond(withSuccess("{\"updated\":\"2027-03-04T08:00:00.000Z\"}", MediaType.APPLICATION_JSON));
+
+        assertThat(service.moveTaskIfLinked(todo)).isTrue();
+        assertThat(todo.getGoogleUpdatedAt()).isEqualTo(OffsetDateTime.parse("2027-03-04T08:00:00Z"));
+        google.verify();
+    }
+
+    @Test
+    void moveSaysWhenGoogleStillHasTheOldDate() {
+        TodoItem todo = todo(7L, "task-1", "real-list");
+        todo.setDueDate(LocalDate.of(2027, 3, 4));
+        google.expect(requestTo(BASE_URL + "/lists/real-list/tasks/task-1"))
+                .andRespond(withStatus(INTERNAL_SERVER_ERROR));
+
+        assertThat(service.moveTaskIfLinked(todo)).isFalse();
+    }
+
+    @Test
+    void moveHasNothingToDoForWorkAndForTodosThatAreOnlyInThePlanner() {
+        TodoItem work = todo(7L, "task-1", "real-list");
+        work.setArea(ItemArea.WORK);
+
+        // The mock server fails on any request, since none is expected.
+        assertThat(service.moveTaskIfLinked(work)).isTrue();
+        assertThat(service.moveTaskIfLinked(todo(8L, null, null))).isTrue();
+        google.verify();
+    }
+
+    @Test
+    void importSkipsWhatGoogleSaidBeforeTheTodoWasMoved() {
+        TodoItem moved = todo(7L, "task-1", "real-list");
+        moved.setDueDate(LocalDate.of(2027, 3, 4));
+        moved.setPriority(1);
+        moved.setGoogleUpdatedAt(OffsetDateTime.parse("2027-03-04T08:00:00Z"));
+        expectImportOf("{\"id\":\"task-1\",\"title\":\"Uppgift\",\"due\":\"2027-03-01T00:00:00.000Z\","
+                + "\"updated\":\"2027-03-04T07:59:59.000Z\"}");
+        when(todoRepository.findByOwnerIdAndGoogleTaskId(5L, "task-1")).thenReturn(Optional.of(moved));
+
+        GoogleTasksSyncResultDTO result = service.importCurrentUserTasks();
+
+        assertThat(result.getSkippedCount()).isEqualTo(1);
+        assertThat(moved.getDueDate()).isEqualTo(LocalDate.of(2027, 3, 4));
+        assertThat(moved.getPriority()).isEqualTo(1);
     }
 
     @Test
