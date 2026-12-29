@@ -22,6 +22,9 @@ import java.util.List;
 
 public class Mapper {
 
+    /** All that Google gets to know about something at work. */
+    public static final String BUSY_TITLE = "Upptagen";
+
     private static final ObjectMapper objectMapper = new ObjectMapper();
 
     public static Event mapMeetingToEvent(Meeting meeting, String email) {
@@ -50,7 +53,7 @@ public class Mapper {
     /** Takes only times, so nothing else about the user's work can reach Google. */
     public static Event busyEvent(LocalDateTime start, LocalDateTime end, boolean allDay) {
         return new Event()
-                .setSummary("Upptagen")
+                .setSummary(BUSY_TITLE)
                 .setStart(toEventDateTime(start, allDay))
                 .setEnd(toEventDateTime(end, allDay));
     }

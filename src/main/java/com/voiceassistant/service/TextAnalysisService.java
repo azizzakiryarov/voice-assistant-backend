@@ -315,10 +315,10 @@ public class TextAnalysisService {
 
     private void createGoogleEvent(TextAnalysisEventDTO event, Meeting saved) throws IOException {
         if (saved.getArea() == ItemArea.WORK) {
-            googleCalendarService.createWorkBlock(
-                    saved.getStartTimestamp(), saved.getEndTimestamp(), Boolean.TRUE.equals(event.allDay()));
+            saved.setGoogleEventId(googleCalendarService.createWorkBlock(
+                    saved.getStartTimestamp(), saved.getEndTimestamp(), Boolean.TRUE.equals(event.allDay())));
         } else {
-            googleCalendarService.createEvent(toGoogleEvent(event));
+            saved.setGoogleEventId(googleCalendarService.createEvent(toGoogleEvent(event)));
         }
     }
 

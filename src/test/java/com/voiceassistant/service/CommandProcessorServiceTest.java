@@ -25,7 +25,9 @@ import com.voiceassistant.repository.MeetingRepository;
 import com.voiceassistant.repository.TodoRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
@@ -43,6 +45,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -134,6 +137,36 @@ class CommandProcessorServiceTest {
         verify(meetingRepository).save(analyzed);
         assertThat(analyzed.getId()).isNull();
         assertThat(analyzed.getParticipants().get(0).getId()).isNull();
+    }
+
+    @Test
+    void aCommandThatTheModelCallsWorkTellsGoogleOnlyTheTime() throws IOException {
+        Meeting analyzed = workMeeting(LocalDateTime.of(2027, 3, 4, 10, 0), LocalDateTime.of(2027, 3, 4, 11, 0));
+        when(openAIService.analyzeCommand("lönesamtal med Anna")).thenReturn(analyzed);
+
+        commandProcessorService.processCommand("lönesamtal med Anna", null, null);
+
+        verify(googleCalendarService).createWorkBlock(analyzed.getStartTimestamp(), analyzed.getEndTimestamp(), false);
+        verify(googleCalendarService, never()).createEvent(any());
+    }
+
+    @Test
+    void anEventIdThatCanNotBeSavedDoesNotMakeTheUserApproveTwice() throws IOException {
+        when(meetingRepository.save(any(Meeting.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0))
+                .thenThrow(new QueryTimeoutException("database is slow"));
+
+        assertThat(approve(workMeeting()).isGoogleSynced()).isTrue();
+    }
+
+    private static Meeting workMeeting(LocalDateTime start, LocalDateTime end) {
+        Meeting meeting = new Meeting();
+        meeting.setTitle("Lönesamtal");
+        meeting.setStartTimestamp(start);
+        meeting.setEndTimestamp(end);
+        meeting.setParticipants(List.of(new Participants(null, "anna@example.com", "Anna")));
+        meeting.setArea(ItemArea.WORK);
+        return meeting;
     }
 
     @Test
@@ -407,11 +440,15 @@ class CommandProcessorServiceTest {
     @Test
     void approveWorkMeetingSendsOnlyTheTimeToGoogle() throws IOException {
         when(meetingRepository.save(any(Meeting.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(googleCalendarService.createWorkBlock(any(), any(), anyBoolean())).thenReturn("block-1");
 
         VoiceCommandApprovalResponseDTO body = approve(workMeeting());
 
         verify(googleCalendarService).createWorkBlock(
                 LocalDateTime.of(2027, 1, 11, 10, 0), LocalDateTime.of(2027, 1, 11, 11, 0), false);
+        ArgumentCaptor<Meeting> saved = ArgumentCaptor.forClass(Meeting.class);
+        verify(meetingRepository, times(2)).save(saved.capture());
+        assertThat(saved.getValue().getGoogleEventId()).isEqualTo("block-1");
         verify(googleCalendarService, never()).createEvent(any());
         assertThat(body.isGoogleSynced()).isTrue();
         assertThat(((MeetingResponseDTO) body.getSaved()).getArea()).isEqualTo(ItemArea.WORK);

@@ -60,6 +60,6 @@ jobs:
 
       - name: Run the database tests against PostgreSQL
         run: >-
-          ./mvnw -B -ntp test -Dtest=EncryptedTextMigrationIT,GoogleRefreshTokenStoreIT
+          ./mvnw -B -ntp test -Dtest=EncryptedTextMigrationIT,GoogleRefreshTokenStoreIT,MeetingRepositoryIT
           -Dpostgres.url=jdbc:postgresql://localhost:5432/ci
           -Dpostgres.user=ci -Dpostgres.password=ci

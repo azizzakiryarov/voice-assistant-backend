@@ -20,6 +20,7 @@ import com.voiceassistant.model.TodoItem;
 import com.voiceassistant.repository.MeetingRepository;
 import com.voiceassistant.repository.TodoRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 
@@ -488,12 +489,9 @@ public class CommandProcessorService {
         boolean googleSynced = false;
         String message = null;
         try {
-            if (meeting.getArea() == ItemArea.WORK) {
-                googleCalendarService.createWorkBlock(meeting.getStartTimestamp(), meeting.getEndTimestamp(), false);
-            } else {
-                googleCalendarService.createEvent(Mapper.mapMeetingToEvent(meeting, email));
-            }
+            saved.setGoogleEventId(createInGoogle(meeting, email));
             googleSynced = true;
+            rememberGoogleEvent(saved);
         } catch (WorkCalendarNotFoundException e) {
             message = e.getMessage();
         } catch (IOException e) {
@@ -534,13 +532,30 @@ public class CommandProcessorService {
         }
         meeting.setOwner(appUserService.getCurrentUser());
         try {
-            googleCalendarService.createEvent(Mapper.mapMeetingToEvent(meeting, email));
+            meeting.setGoogleEventId(createInGoogle(meeting, email));
         } catch (IOException e) {
             return ResponseEntity.badRequest().body(Map.of("message", "Failed to save meeting to Google Calendar: " + e.getMessage()));
         }
         Meeting savedMeeting = meetingRepository.save(meeting);
 
         return ResponseEntity.ok(savedMeeting);
+    }
+
+    // For work, Google only gets to know that the time is busy.
+    private String createInGoogle(Meeting meeting, String email) throws IOException {
+        return meeting.getArea() == ItemArea.WORK
+                ? googleCalendarService.createWorkBlock(meeting.getStartTimestamp(), meeting.getEndTimestamp(), false)
+                : googleCalendarService.createEvent(Mapper.mapMeetingToEvent(meeting, email));
+    }
+
+    // The meeting is already saved and in Google. An error here must not make the user approve it once more.
+    private void rememberGoogleEvent(Meeting saved) {
+        try {
+            meetingRepository.save(saved);
+        } catch (DataAccessException e) {
+            log.warn("Google event id was not saved for meeting id={} cause={}",
+                    saved.getId(), e.getClass().getSimpleName());
+        }
     }
 
     public ResponseEntity<Object> processConfirmedEmail(String transcription, String email) {

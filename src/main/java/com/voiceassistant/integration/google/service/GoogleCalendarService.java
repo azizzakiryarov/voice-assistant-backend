@@ -16,12 +16,20 @@ import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.security.GeneralSecurityException;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.function.Consumer;
 
 @Slf4j
 @Service
 public class GoogleCalendarService {
+
+    private static final int MAX_EVENTS_PER_PAGE = 2500; // the most that Google allows
 
     private final GoogleCalendarConfig googleCalendarConfig;
     private final GoogleAccessTokenService accessTokenService;
@@ -36,19 +44,54 @@ public class GoogleCalendarService {
         this.workCalendarName = workCalendarName;
     }
 
-    public List<Event> getUpcomingEvents(int maxResults) throws IOException {
+    /**
+     * Every calendar in the user's list, with its events from one point in time to another. A calendar that can
+     * not be read does not stop the others. The work calendar is read even if the user has hidden it in Google.
+     */
+    public List<CalendarContents> readCalendars(Instant from, Instant until) throws IOException {
         Calendar calendarService = currentUserCalendarClient();
-        DateTime now = new DateTime(System.currentTimeMillis());
-        Events events = calendarService.events().list("primary")
-                .setMaxResults(maxResults)
-                .setTimeMin(now)
-                .setOrderBy("startTime")
-                .setSingleEvents(true)
-                .execute();
-        return events.getItems();
+        List<CalendarListEntry> calendars = listCalendars(calendarService, request -> request.setShowHidden(true)).stream()
+                .filter(calendar -> !Boolean.TRUE.equals(calendar.getHidden()) || isWorkCalendar(calendar))
+                .toList();
+        // One request per calendar, at the same time, so that ten calendars take as long as one.
+        List<Future<CalendarContents>> answers;
+        try (ExecutorService requests = Executors.newVirtualThreadPerTaskExecutor()) {
+            answers = calendars.stream()
+                    .map(calendar -> requests.submit(() -> readCalendar(calendarService, calendar, from, until)))
+                    .toList();
+        } // waits until all of them are done
+        return answers.stream().map(Future::resultNow).toList();
     }
 
-    public void createEvent(Event event) throws IOException {
+    private CalendarContents readCalendar(
+            Calendar calendarService, CalendarListEntry calendar, Instant from, Instant until) {
+        List<Event> events = new ArrayList<>();
+        try {
+            String pageToken = null;
+            do {
+                Events page = calendarService.events().list(calendar.getId())
+                        .setTimeMin(new DateTime(from.toEpochMilli()))
+                        .setTimeMax(new DateTime(until.toEpochMilli()))
+                        .setSingleEvents(true)
+                        .setMaxResults(MAX_EVENTS_PER_PAGE)
+                        // Only what the planner shows. Of the guests, only the user is needed.
+                        .setMaxAttendees(1)
+                        .setFields("nextPageToken,items(id,summary,start,end,attendees(self,responseStatus))")
+                        .setPageToken(pageToken)
+                        .execute();
+                events.addAll(page.getItems() == null ? List.of() : page.getItems());
+                pageToken = page.getNextPageToken();
+            } while (pageToken != null);
+            return new CalendarContents(calendar, events);
+        } catch (IOException | RuntimeException e) {
+            // The calendar's name and id can be personal data.
+            log.warn("One Google calendar could not be read cause={}", e.getClass().getSimpleName());
+            return new CalendarContents(calendar, null);
+        }
+    }
+
+    /** @return the id of the event in Google Calendar */
+    public String createEvent(Event event) throws IOException {
         Calendar calendarService = currentUserCalendarClient();
         // Google sends no invitation unless asked, so guests would only see the event if they
         // looked for it. "all" emails every guest; an event without guests sends nothing.
@@ -57,13 +100,16 @@ public class GoogleCalendarService {
                 .execute();
         // Titles and links can contain personal data, so only the id is logged.
         log.info("Google Calendar event created id={}", executed.getId());
+        return executed.getId();
     }
 
     /**
      * Shows the time as busy in the user's work calendar. The parameters are the only thing Google
      * gets to know, so there is no way to pass a title, a place or guests by mistake.
+     *
+     * @return the id of the event in Google Calendar
      */
-    public void createWorkBlock(LocalDateTime start, LocalDateTime end, boolean allDay) throws IOException {
+    public String createWorkBlock(LocalDateTime start, LocalDateTime end, boolean allDay) throws IOException {
         Calendar calendarService = currentUserCalendarClient();
         String calendarId = findWorkCalendarId(calendarService);
         Event created = calendarService.events()
@@ -71,25 +117,33 @@ public class GoogleCalendarService {
                 .setSendUpdates("none")
                 .execute();
         log.info("Google Calendar work block created id={}", created.getId());
+        return created.getId();
     }
 
     private String findWorkCalendarId(Calendar calendarService) throws IOException {
+        return listCalendars(calendarService, request -> request.setMinAccessRole("writer").setShowHidden(true)).stream()
+                .filter(this::isWorkCalendar)
+                .map(CalendarListEntry::getId)
+                .findFirst()
+                .orElseThrow(() -> new WorkCalendarNotFoundException(workCalendarName));
+    }
+
+    private static List<CalendarListEntry> listCalendars(
+            Calendar calendarService, Consumer<Calendar.CalendarList.List> choice) throws IOException {
+        List<CalendarListEntry> calendars = new ArrayList<>();
         String pageToken = null;
         do {
-            CalendarList page = calendarService.calendarList().list()
-                    .setMinAccessRole("writer")
-                    .setShowHidden(true)
-                    .setPageToken(pageToken)
-                    .execute();
-            List<CalendarListEntry> calendars = page.getItems() == null ? List.of() : page.getItems();
-            for (CalendarListEntry calendar : calendars) {
-                if (isWorkCalendar(calendar.getSummary()) || isWorkCalendar(calendar.getSummaryOverride())) {
-                    return calendar.getId();
-                }
-            }
+            Calendar.CalendarList.List request = calendarService.calendarList().list().setPageToken(pageToken);
+            choice.accept(request);
+            CalendarList page = request.execute();
+            calendars.addAll(page.getItems() == null ? List.of() : page.getItems());
             pageToken = page.getNextPageToken();
         } while (pageToken != null);
-        throw new WorkCalendarNotFoundException(workCalendarName);
+        return calendars;
+    }
+
+    public boolean isWorkCalendar(CalendarListEntry calendar) {
+        return isWorkCalendar(calendar.getSummary()) || isWorkCalendar(calendar.getSummaryOverride());
     }
 
     private boolean isWorkCalendar(String name) {
