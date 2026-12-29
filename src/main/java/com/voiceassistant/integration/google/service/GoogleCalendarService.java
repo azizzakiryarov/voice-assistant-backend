@@ -8,14 +8,10 @@ import com.google.api.services.calendar.model.Event;
 import com.google.api.services.calendar.model.Events;
 import com.voiceassistant.exception.WorkCalendarNotFoundException;
 import com.voiceassistant.integration.google.config.GoogleCalendarConfig;
+import com.voiceassistant.integration.google.login.GoogleAccessTokenService;
 import com.voiceassistant.mapper.Mapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
-import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -28,15 +24,15 @@ import java.util.List;
 public class GoogleCalendarService {
 
     private final GoogleCalendarConfig googleCalendarConfig;
-    private final OAuth2AuthorizedClientService authorizedClientService;
+    private final GoogleAccessTokenService accessTokenService;
     private final String workCalendarName;
 
     public GoogleCalendarService(
             GoogleCalendarConfig googleCalendarConfig,
-            OAuth2AuthorizedClientService authorizedClientService,
+            GoogleAccessTokenService accessTokenService,
             @Value("${app.google.work-calendar-name:Jobb - blockerad tid}") String workCalendarName) {
         this.googleCalendarConfig = googleCalendarConfig;
-        this.authorizedClientService = authorizedClientService;
+        this.accessTokenService = accessTokenService;
         this.workCalendarName = workCalendarName;
     }
 
@@ -111,28 +107,16 @@ public class GoogleCalendarService {
     }
 
     public boolean hasCurrentUserCalendarToken() {
-        return currentAuthorizedClient() != null;
+        return accessTokenService.currentAccessToken().isPresent();
     }
 
     private Calendar currentUserCalendarClient() throws IOException {
-        OAuth2AuthorizedClient authorizedClient = currentAuthorizedClient();
-        if (authorizedClient == null || authorizedClient.getAccessToken() == null) {
-            throw new IOException("Google Calendar is not connected for current user");
-        }
+        String accessToken = accessTokenService.currentAccessToken()
+                .orElseThrow(() -> new IOException("Google Calendar is not connected for current user"));
         try {
-            return googleCalendarConfig.calendarClient(authorizedClient.getAccessToken().getTokenValue());
+            return googleCalendarConfig.calendarClient(accessToken);
         } catch (GeneralSecurityException e) {
             throw new IOException("Could not create Google Calendar client", e);
         }
-    }
-
-    private OAuth2AuthorizedClient currentAuthorizedClient() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (!(authentication instanceof OAuth2AuthenticationToken oauthToken)) {
-            return null;
-        }
-        return authorizedClientService.loadAuthorizedClient(
-                oauthToken.getAuthorizedClientRegistrationId(),
-                oauthToken.getName());
     }
 }

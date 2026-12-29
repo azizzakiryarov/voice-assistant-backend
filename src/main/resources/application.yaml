@@ -59,7 +59,10 @@ server:
   forward-headers-strategy: framework
   servlet:
     session:
+      # Without this, the user has to log in again after 30 minutes without a click.
+      timeout: ${SESSION_TIMEOUT:7d}
       cookie:
+        max-age: ${SESSION_TIMEOUT:7d}
         http-only: true
         secure: ${SESSION_COOKIE_SECURE:true}
         same-site: lax

@@ -12,25 +12,15 @@ import com.google.api.services.calendar.model.Event;
 import com.google.api.services.calendar.model.EventAttendee;
 import com.voiceassistant.exception.WorkCalendarNotFoundException;
 import com.voiceassistant.integration.google.config.GoogleCalendarConfig;
-import org.junit.jupiter.api.AfterEach;
+import com.voiceassistant.integration.google.login.GoogleAccessTokenService;
 import org.junit.jupiter.api.Test;
-import org.springframework.security.core.authority.AuthorityUtils;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
-import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
-import org.springframework.security.oauth2.client.registration.ClientRegistration;
-import org.springframework.security.oauth2.core.AuthorizationGrantType;
-import org.springframework.security.oauth2.core.OAuth2AccessToken;
-import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 
 import java.io.IOException;
 import java.security.GeneralSecurityException;
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -42,11 +32,6 @@ class GoogleCalendarServiceTest {
 
     private final List<String> requests = new ArrayList<>();
     private final List<String> bodies = new ArrayList<>();
-
-    @AfterEach
-    void clearSecurityContext() {
-        SecurityContextHolder.clearContext();
-    }
 
     @Test
     void createEventAsksGoogleToEmailInvitationsToGuests() throws Exception {
@@ -126,32 +111,11 @@ class GoogleCalendarServiceTest {
         try {
             GoogleCalendarConfig config = mock(GoogleCalendarConfig.class);
             when(config.calendarClient(anyString())).thenReturn(calendar);
-            OAuth2AuthorizedClientService clients = mock(OAuth2AuthorizedClientService.class);
-            when(clients.loadAuthorizedClient("google", "user-1")).thenReturn(authorizedClient());
-            signIn();
-            return new GoogleCalendarService(config, clients, "Jobb - blockerad tid");
+            GoogleAccessTokenService accessTokenService = mock(GoogleAccessTokenService.class);
+            when(accessTokenService.currentAccessToken()).thenReturn(Optional.of("token"));
+            return new GoogleCalendarService(config, accessTokenService, "Jobb - blockerad tid");
         } catch (IOException | GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    private static void signIn() {
-        DefaultOAuth2User user = new DefaultOAuth2User(
-                AuthorityUtils.createAuthorityList("ROLE_USER"), Map.of("sub", "user-1"), "sub");
-        SecurityContextHolder.getContext().setAuthentication(
-                new OAuth2AuthenticationToken(user, user.getAuthorities(), "google"));
-    }
-
-    private static OAuth2AuthorizedClient authorizedClient() {
-        ClientRegistration registration = ClientRegistration.withRegistrationId("google")
-                .clientId("client")
-                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
-                .redirectUri("http://localhost/callback")
-                .authorizationUri("http://localhost/auth")
-                .tokenUri("http://localhost/token")
-                .build();
-        OAuth2AccessToken token = new OAuth2AccessToken(
-                OAuth2AccessToken.TokenType.BEARER, "token", Instant.now(), Instant.now().plusSeconds(3600));
-        return new OAuth2AuthorizedClient(registration, "user-1", token);
     }
 }

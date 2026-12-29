@@ -3,6 +3,8 @@ package com.voiceassistant.integration.google.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.voiceassistant.dto.GoogleTasksSyncResultDTO;
+import com.voiceassistant.exception.GoogleSyncException;
+import com.voiceassistant.integration.google.login.GoogleAccessTokenService;
 import com.voiceassistant.model.AppUser;
 import com.voiceassistant.model.ItemArea;
 import com.voiceassistant.model.SyncStatus;
@@ -16,11 +18,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
-import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpStatusCodeException;
@@ -42,7 +39,7 @@ public class GoogleTasksService {
 
     private static final String STATUS_COMPLETED = "completed";
 
-    private final OAuth2AuthorizedClientService authorizedClientService;
+    private final GoogleAccessTokenService accessTokenService;
     private final AppUserService appUserService;
     private final TodoRepository todoRepository;
     private final RestTemplate restTemplate;
@@ -51,13 +48,13 @@ public class GoogleTasksService {
     private final String taskUrl;
 
     public GoogleTasksService(
-            OAuth2AuthorizedClientService authorizedClientService,
+            GoogleAccessTokenService accessTokenService,
             AppUserService appUserService,
             TodoRepository todoRepository,
             RestTemplate restTemplate,
             ObjectMapper objectMapper,
             @Value("${app.google.tasks-base-url:https://tasks.googleapis.com/tasks/v1}") String tasksBaseUrl) {
-        this.authorizedClientService = authorizedClientService;
+        this.accessTokenService = accessTokenService;
         this.appUserService = appUserService;
         this.todoRepository = todoRepository;
         this.restTemplate = restTemplate;
@@ -84,8 +81,7 @@ public class GoogleTasksService {
     }
 
     public boolean hasCurrentUserTasksToken() {
-        OAuth2AuthorizedClient authorizedClient = currentAuthorizedClient();
-        return authorizedClient != null && authorizedClient.getAccessToken() != null;
+        return accessTokenService.currentAccessToken().isPresent();
     }
 
     public boolean createTaskIfConnected(TodoItem todoItem) {
@@ -350,24 +346,12 @@ public class GoogleTasksService {
     }
 
     private HttpHeaders authorizedHeaders() {
-        OAuth2AuthorizedClient authorizedClient = currentAuthorizedClient();
-        if (authorizedClient == null || authorizedClient.getAccessToken() == null) {
-            throw new IllegalStateException("Google Tasks is not connected for current user");
-        }
+        String accessToken = accessTokenService.currentAccessToken().orElseThrow(() -> new GoogleSyncException(
+                "Google Tasks är inte ansluten. Logga ut och logga in med Google igen."));
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(authorizedClient.getAccessToken().getTokenValue());
+        headers.setBearerAuth(accessToken);
         headers.setContentType(MediaType.APPLICATION_JSON);
         return headers;
-    }
-
-    private OAuth2AuthorizedClient currentAuthorizedClient() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (!(authentication instanceof OAuth2AuthenticationToken oauthToken)) {
-            return null;
-        }
-        return authorizedClientService.loadAuthorizedClient(
-                oauthToken.getAuthorizedClientRegistrationId(),
-                oauthToken.getName());
     }
 
     private String textOrNull(JsonNode node, String fieldName) {

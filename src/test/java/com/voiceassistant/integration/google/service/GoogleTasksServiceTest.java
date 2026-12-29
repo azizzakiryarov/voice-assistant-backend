@@ -2,31 +2,27 @@ package com.voiceassistant.integration.google.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.voiceassistant.dto.GoogleTasksSyncResultDTO;
+import com.voiceassistant.exception.GoogleSyncException;
+import com.voiceassistant.integration.google.login.GoogleAccessTokenService;
 import com.voiceassistant.model.AppUser;
 import com.voiceassistant.model.ItemArea;
 import com.voiceassistant.model.TodoItem;
 import com.voiceassistant.repository.TodoRepository;
 import com.voiceassistant.service.AppUserService;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
-import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
-import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
 
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -53,6 +49,7 @@ class GoogleTasksServiceTest {
     private TodoRepository todoRepository;
     private MockRestServiceServer google;
     private GoogleTasksService service;
+    private GoogleAccessTokenService accessTokenService;
     private AppUser owner;
 
     @BeforeEach
@@ -65,26 +62,13 @@ class GoogleTasksServiceTest {
         AppUserService appUserService = mock(AppUserService.class);
         when(appUserService.getCurrentUser()).thenReturn(owner);
 
-        OAuth2AuthenticationToken authentication = mock(OAuth2AuthenticationToken.class);
-        when(authentication.getAuthorizedClientRegistrationId()).thenReturn("google");
-        when(authentication.getName()).thenReturn("user");
-        SecurityContextHolder.getContext().setAuthentication(authentication);
-
-        OAuth2AuthorizedClient authorizedClient = mock(OAuth2AuthorizedClient.class);
-        when(authorizedClient.getAccessToken()).thenReturn(new OAuth2AccessToken(
-                OAuth2AccessToken.TokenType.BEARER, "token", Instant.now(), Instant.now().plusSeconds(3600)));
-        OAuth2AuthorizedClientService authorizedClientService = mock(OAuth2AuthorizedClientService.class);
-        when(authorizedClientService.loadAuthorizedClient("google", "user")).thenReturn(authorizedClient);
+        accessTokenService = mock(GoogleAccessTokenService.class);
+        when(accessTokenService.currentAccessToken()).thenReturn(Optional.of("token"));
 
         RestTemplate restTemplate = new RestTemplate();
         google = MockRestServiceServer.createServer(restTemplate);
         service = new GoogleTasksService(
-                authorizedClientService, appUserService, todoRepository, restTemplate, new ObjectMapper(), BASE_URL);
-    }
-
-    @AfterEach
-    void clearSecurityContext() {
-        SecurityContextHolder.clearContext();
+                accessTokenService, appUserService, todoRepository, restTemplate, new ObjectMapper(), BASE_URL);
     }
 
     @Test
@@ -102,6 +86,21 @@ class GoogleTasksServiceTest {
         String description = GoogleTasksService.buildDescription("Book dentist", "   ");
 
         assertThat(description).isEqualTo("Book dentist");
+    }
+
+    @Test
+    void withoutGoogleTheImportSaysHowToConnectAgainAndNothingIsSent() {
+        when(accessTokenService.currentAccessToken()).thenReturn(Optional.empty());
+        TodoItem linked = todo(7L, "task-1", "real-list");
+        linked.setDueDate(LocalDate.of(2027, 3, 4));
+
+        assertThatThrownBy(() -> service.importCurrentUserTasks())
+                .isInstanceOf(GoogleSyncException.class)
+                .hasMessageContaining("logga in med Google igen");
+        assertThat(service.moveTaskIfLinked(linked)).isFalse();
+        assertThat(service.updateTaskIfLinked(linked)).isFalse();
+        assertThat(service.deleteTaskIfLinked(linked)).isFalse();
+        google.verify();
     }
 
     @Test
