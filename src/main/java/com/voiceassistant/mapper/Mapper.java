@@ -47,13 +47,32 @@ public class Mapper {
         return newEvent;
     }
 
+    /** Takes only times, so nothing else about the user's work can reach Google. */
+    public static Event busyEvent(LocalDateTime start, LocalDateTime end, boolean allDay) {
+        return new Event()
+                .setSummary("Upptagen")
+                .setStart(toEventDateTime(start, allDay))
+                .setEnd(toEventDateTime(end, allDay));
+    }
+
+    private static EventDateTime toEventDateTime(LocalDateTime value, boolean allDay) {
+        return allDay
+                ? new EventDateTime().setDate(new DateTime(value.toLocalDate().toString()))
+                : new EventDateTime()
+                        .setDateTime(convertLocalDateTimeToGoogleDateTime(value))
+                        .setTimeZone(AppTimeZone.DEFAULT.getId());
+    }
+
     public static MeetingResponseDTO toMeetingResponse(Meeting meeting) {
         MeetingResponseDTO response = new MeetingResponseDTO();
         response.setId(meeting.getId());
         response.setTitle(meeting.getTitle());
+        response.setDescription(meeting.getDescription());
+        response.setLocation(meeting.getLocation());
         response.setStartTimestamp(meeting.getStartTimestamp());
         response.setEndTimestamp(meeting.getEndTimestamp());
         response.setParticipants(meeting.getParticipants());
+        response.setArea(meeting.getArea());
         return response;
     }
 
@@ -68,6 +87,7 @@ public class Mapper {
         response.setGooglePosition(todoItem.getGooglePosition());
         response.setGoogleUpdatedAt(todoItem.getGoogleUpdatedAt());
         response.setSyncStatus(todoItem.getSyncStatus());
+        response.setArea(todoItem.getArea());
         return response;
     }
 

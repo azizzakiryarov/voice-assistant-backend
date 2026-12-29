@@ -1,7 +1,9 @@
 package com.voiceassistant.service;
 
-import com.voiceassistant.dto.ItemCategory;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.voiceassistant.dto.DeadlineType;
+import com.voiceassistant.dto.ItemCategory;
+import com.voiceassistant.dto.MeetingResponseDTO;
 import com.voiceassistant.dto.RecurrenceFrequency;
 import com.voiceassistant.dto.SourceType;
 import com.voiceassistant.dto.TextAnalysisApprovalRequestDTO;
@@ -11,10 +13,13 @@ import com.voiceassistant.dto.TextAnalysisRequestDTO;
 import com.voiceassistant.dto.TextAnalysisResponseDTO;
 import com.voiceassistant.dto.TextAnalysisTodoDTO;
 import com.voiceassistant.dto.TextAnalysisWarningDTO;
+import com.voiceassistant.dto.TodoItemResponseDTO;
 import com.voiceassistant.dto.Urgency;
+import com.voiceassistant.exception.WorkCalendarNotFoundException;
 import com.voiceassistant.integration.google.service.GoogleCalendarService;
 import com.voiceassistant.integration.google.service.GoogleTasksService;
 import com.voiceassistant.model.AppUser;
+import com.voiceassistant.model.ItemArea;
 import com.voiceassistant.model.Meeting;
 import com.voiceassistant.model.TodoItem;
 import com.voiceassistant.repository.MeetingRepository;
@@ -24,12 +29,15 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -348,5 +356,65 @@ class TextAnalysisServiceTest {
         try (var inputStream = getClass().getResourceAsStream("/text-analysis/ies-enskede-year4-email.txt")) {
             return new String(Objects.requireNonNull(inputStream).readAllBytes(), StandardCharsets.UTF_8);
         }
+    }
+
+    @Test
+    void approvedWorkItemsSendOnlyTheTimeToGoogle() throws IOException {
+        connectGoogle();
+
+        var response = service.approve(new TextAnalysisApprovalRequestDTO(
+                List.of(workEvent("2027-01-11T10:00:00+01:00", false), workEvent("2027-01-12", true)),
+                List.of(new TextAnalysisTodoDTO("Skriv klart offerten", null, null, null, null, null, null, null, null,
+                        null, ItemArea.WORK))));
+
+        verify(googleCalendarService).createWorkBlock(
+                LocalDateTime.of(2027, 1, 11, 10, 0), LocalDateTime.of(2027, 1, 11, 11, 0), false);
+        verify(googleCalendarService).createWorkBlock(
+                LocalDateTime.of(2027, 1, 12, 0, 0), LocalDateTime.of(2027, 1, 13, 0, 0), true);
+        verify(googleCalendarService, never()).createEvent(any());
+        verify(googleTasksService, never()).createTaskIfConnected(any());
+        assertThat(response.googleCalendarSyncedCount()).isEqualTo(2);
+        assertThat(response.warnings()).isEmpty();
+        assertThat(response.createdEvents()).extracting(MeetingResponseDTO::getArea).containsOnly(ItemArea.WORK);
+        assertThat(response.createdEvents()).extracting(MeetingResponseDTO::getDescription).containsOnly("Ny lön");
+        assertThat(response.createdEvents()).extracting(MeetingResponseDTO::getLocation).containsOnly("Rum 4");
+        assertThat(response.createdTodos()).extracting(TodoItemResponseDTO::getArea).containsOnly(ItemArea.WORK);
+    }
+
+    @Test
+    void missingWorkCalendarGivesAWarningAndNeverUsesAnotherCalendar() throws IOException {
+        connectGoogle();
+        doThrow(new WorkCalendarNotFoundException("Jobb - blockerad tid"))
+                .when(googleCalendarService).createWorkBlock(any(), any(), anyBoolean());
+
+        var response = service.approve(new TextAnalysisApprovalRequestDTO(
+                List.of(workEvent("2027-01-11T10:00:00+01:00", false)), List.of()));
+
+        assertThat(response.createdEvents()).hasSize(1);
+        assertThat(response.warnings()).singleElement().asString().contains("Jobb - blockerad tid");
+        verify(googleCalendarService, never()).createEvent(any());
+    }
+
+    @Test
+    void approvalRequestFromTheBrowserCarriesTheArea() throws IOException {
+        TextAnalysisApprovalRequestDTO request = new ObjectMapper().readValue("""
+                {"events":[{"title":"Lönesamtal","area":"WORK"}],"todos":[{"title":"Köp mjölk"}]}
+                """, TextAnalysisApprovalRequestDTO.class);
+
+        assertThat(request.events().get(0).area()).isEqualTo(ItemArea.WORK);
+        assertThat(request.todos().get(0).area()).isNull();
+    }
+
+    private void connectGoogle() {
+        when(appUserService.getCurrentUser()).thenReturn(new AppUser());
+        when(googleCalendarService.hasCurrentUserCalendarToken()).thenReturn(true);
+        when(googleTasksService.hasCurrentUserTasksToken()).thenReturn(true);
+        when(meetingRepository.save(any(Meeting.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(todoRepository.save(any(TodoItem.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    private static TextAnalysisEventDTO workEvent(String start, boolean allDay) {
+        return new TextAnalysisEventDTO("Lönesamtal med Anna", "Ny lön", start, null, allDay, "Rum 4", null, null,
+                null, null, null, ItemArea.WORK);
     }
 }

@@ -1,5 +1,6 @@
 package com.voiceassistant.dto;
 
+import com.voiceassistant.model.ItemArea;
 import lombok.Data;
 
 import java.time.LocalDate;
@@ -16,4 +17,5 @@ public class TodoItemResponseDTO {
     private String googlePosition;
     private OffsetDateTime googleUpdatedAt;
     private String syncStatus;
+    private ItemArea area;
 }

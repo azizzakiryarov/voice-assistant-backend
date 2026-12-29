@@ -1,6 +1,7 @@
 package com.voiceassistant.controller;
 
 import com.voiceassistant.exception.GlobalExceptionHandler;
+import com.voiceassistant.exception.GoogleSyncException;
 import com.voiceassistant.integration.google.service.GoogleTasksService;
 import com.voiceassistant.service.TodoItemServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,5 +41,17 @@ class TodosControllerTest {
                         .content("{\"description\":\"\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Description is required"));
+    }
+
+    @Test
+    void failedRemovalFromGoogleIsShownToTheUser() throws Exception {
+        when(todoItemService.updateTodoItem(any(), any()))
+                .thenThrow(new GoogleSyncException("Uppgiften finns kvar i Google Tasks"));
+
+        mockMvc.perform(put("/api/voice-assistent/todos/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"area\":\"WORK\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Uppgiften finns kvar i Google Tasks"));
     }
 }

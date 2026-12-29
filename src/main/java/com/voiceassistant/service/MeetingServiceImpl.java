@@ -4,6 +4,7 @@ import com.voiceassistant.dto.MeetingRequestDTO;
 import com.voiceassistant.dto.MeetingResponseDTO;
 import com.voiceassistant.exception.ResourceNotFoundException;
 import com.voiceassistant.model.AppUser;
+import com.voiceassistant.model.ItemArea;
 import com.voiceassistant.model.Meeting;
 import com.voiceassistant.repository.MeetingRepository;
 import org.modelmapper.ModelMapper;
@@ -62,8 +63,15 @@ public class MeetingServiceImpl implements MeetingService {
                 .findByIdAndOwnerId(id, owner.getId())
                 .orElseThrow(() -> new ResourceNotFoundException(MEETING_NOT_FOUND_WITH_ID + id));
 
+        // The planner does not know which Google event belongs to the meeting, so it cannot hide the title there.
+        ItemArea area = existingMeeting.getArea();
+        if (meetingRequestDTO.getArea() != null && meetingRequestDTO.getArea() != area) {
+            throw new IllegalArgumentException("Ett sparat möte kan inte byta mellan Jobb och Privat. Skapa ett nytt möte.");
+        }
+
         //Update fields
         modelMapper.map(meetingRequestDTO, existingMeeting);
+        existingMeeting.setArea(area);
         existingMeeting.setId(id); // Ensure ID doesn't change
         existingMeeting.setOwner(owner);
 

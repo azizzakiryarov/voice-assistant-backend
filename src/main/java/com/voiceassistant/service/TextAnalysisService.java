@@ -15,10 +15,12 @@ import com.voiceassistant.dto.TextAnalysisResponseDTO;
 import com.voiceassistant.dto.TextAnalysisTodoDTO;
 import com.voiceassistant.dto.TodoItemResponseDTO;
 import com.voiceassistant.exception.TextAnalysisException;
+import com.voiceassistant.exception.WorkCalendarNotFoundException;
 import com.voiceassistant.integration.google.service.GoogleCalendarService;
 import com.voiceassistant.integration.google.service.GoogleTasksService;
 import com.voiceassistant.mapper.Mapper;
 import com.voiceassistant.model.AppUser;
+import com.voiceassistant.model.ItemArea;
 import com.voiceassistant.model.Meeting;
 import com.voiceassistant.model.SyncStatus;
 import com.voiceassistant.model.TodoItem;
@@ -144,16 +146,24 @@ public class TextAnalysisService {
             createdEvents.add(Mapper.toMeetingResponse(saved));
             if (!googleCalendarService.hasCurrentUserCalendarToken()) {
                 warnings.add("Google Kalender är inte ansluten. Händelsen sparades bara lokalt.");
-            } else if (syncCalendarEvent(event)) {
+                continue;
+            }
+            try {
+                createGoogleEvent(event, saved);
                 googleCalendarSyncedCount++;
-            } else {
+            } catch (WorkCalendarNotFoundException e) {
+                warnings.add(e.getMessage() + " Händelsen sparades bara i planeraren.");
+            } catch (IOException | RuntimeException e) {
+                log.warn("Google Calendar sync failed for text analysis event cause={}", e.getClass().getSimpleName());
                 warnings.add("Google Kalender kunde inte skapa händelsen. Den sparades bara lokalt.");
             }
         }
 
         for (TextAnalysisTodoDTO todo : safeList(request.todos())) {
             TodoItem saved = saveTodo(owner, todo);
-            if (!googleTasksService.hasCurrentUserTasksToken()) {
+            if (saved.getArea() == ItemArea.WORK) {
+                log.debug("Work todo id={} stays in the planner", saved.getId());
+            } else if (!googleTasksService.hasCurrentUserTasksToken()) {
                 warnings.add("Google Tasks är inte ansluten. Uppgiften sparades bara lokalt.");
             } else if (googleTasksService.createTaskIfConnected(saved)) {
                 googleTasksSyncedCount++;
@@ -257,10 +267,13 @@ public class TextAnalysisService {
 
         Meeting meeting = new Meeting();
         meeting.setTitle(event.title().trim());
+        meeting.setDescription(event.description());
+        meeting.setLocation(event.location());
         meeting.setStartTimestamp(start);
         meeting.setEndTimestamp(end);
         meeting.setParticipants(new ArrayList<>());
         meeting.setOwner(owner);
+        meeting.setArea(event.area());
         return meetingRepository.save(meeting);
     }
 
@@ -275,6 +288,7 @@ public class TextAnalysisService {
         todoItem.setCompleted(false);
         todoItem.setOwner(owner);
         todoItem.setSyncStatus(SyncStatus.LOCAL.name());
+        todoItem.setArea(todo.area());
         return todoRepository.save(todoItem);
     }
 
@@ -299,16 +313,12 @@ public class TextAnalysisService {
         return allDay ? start.toLocalDate().plusDays(1).atStartOfDay() : start.plusHours(1);
     }
 
-    private boolean syncCalendarEvent(TextAnalysisEventDTO event) {
-        if (!googleCalendarService.hasCurrentUserCalendarToken()) {
-            return false;
-        }
-        try {
+    private void createGoogleEvent(TextAnalysisEventDTO event, Meeting saved) throws IOException {
+        if (saved.getArea() == ItemArea.WORK) {
+            googleCalendarService.createWorkBlock(
+                    saved.getStartTimestamp(), saved.getEndTimestamp(), Boolean.TRUE.equals(event.allDay()));
+        } else {
             googleCalendarService.createEvent(toGoogleEvent(event));
-            return true;
-        } catch (IOException | RuntimeException e) {
-            log.warn("Google Calendar sync failed for text analysis event cause={}", e.getClass().getSimpleName());
-            return false;
         }
     }
 

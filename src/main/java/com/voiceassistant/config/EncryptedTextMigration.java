@@ -26,6 +26,8 @@ public class EncryptedTextMigration implements InitializingBean {
     static final List<TextColumn> COLUMNS = List.of(
             new TextColumn("todo_item", "description"),
             new TextColumn("meeting", "title"),
+            new TextColumn("meeting", "description"),
+            new TextColumn("meeting", "location"),
             new TextColumn("participants", "email"),
             new TextColumn("participants", "name"),
             new TextColumn("form_scan", "detected_form_type"),

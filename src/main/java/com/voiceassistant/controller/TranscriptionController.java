@@ -6,6 +6,7 @@ import com.voiceassistant.dto.TranscriptionResponseDTO;
 import com.voiceassistant.dto.VoiceCommandApprovalRequestDTO;
 import com.voiceassistant.dto.VoiceCommandPreviewDTO;
 import com.voiceassistant.exception.AudioTranslationException;
+import com.voiceassistant.model.ItemArea;
 import com.voiceassistant.service.CommandProcessorService;
 import com.voiceassistant.service.TranscriptionService;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +30,10 @@ public class TranscriptionController {
 
     @PostMapping("/text")
     public ResponseEntity<?> processTextCommand(@Valid @RequestBody TodoItemRequestDTO todoItemRequestDTO) {
+        // This endpoint sends meetings to Google with their title, so it cannot be used for work.
+        if (todoItemRequestDTO.getArea() == ItemArea.WORK) {
+            throw new IllegalArgumentException("Jobbsaker måste granskas innan de sparas");
+        }
         return commandProcessorService.processCommand(todoItemRequestDTO.getDescription(), todoItemRequestDTO.getDueDate(), null);
     }
 

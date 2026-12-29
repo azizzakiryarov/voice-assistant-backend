@@ -5,8 +5,6 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.voiceassistant.config.AppTimeZone;
-import com.voiceassistant.integration.google.service.GoogleCalendarService;
-import com.voiceassistant.integration.google.service.GoogleTasksService;
 import com.voiceassistant.dto.MeetingRequestDTO;
 import com.voiceassistant.dto.MeetingResponseDTO;
 import com.voiceassistant.dto.TodoItemRequestDTO;
@@ -15,7 +13,11 @@ import com.voiceassistant.dto.VoiceCommandApprovalRequestDTO;
 import com.voiceassistant.dto.VoiceCommandApprovalResponseDTO;
 import com.voiceassistant.dto.VoiceCommandPreviewDTO;
 import com.voiceassistant.dto.VoiceCommandType;
+import com.voiceassistant.exception.WorkCalendarNotFoundException;
+import com.voiceassistant.integration.google.service.GoogleCalendarService;
+import com.voiceassistant.integration.google.service.GoogleTasksService;
 import com.voiceassistant.model.AppUser;
+import com.voiceassistant.model.ItemArea;
 import com.voiceassistant.model.Meeting;
 import com.voiceassistant.model.Participants;
 import com.voiceassistant.model.TodoItem;
@@ -37,6 +39,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -369,4 +372,65 @@ class CommandProcessorServiceTest {
         assertThat(preview.getMeeting().getTitle()).isEqualTo("Möte");
     }
 
+    @Test
+    void approveWorkMeetingSendsOnlyTheTimeToGoogle() throws IOException {
+        when(meetingRepository.save(any(Meeting.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        VoiceCommandApprovalResponseDTO body = approve(workMeeting());
+
+        verify(googleCalendarService).createWorkBlock(
+                LocalDateTime.of(2027, 1, 11, 10, 0), LocalDateTime.of(2027, 1, 11, 11, 0), false);
+        verify(googleCalendarService, never()).createEvent(any());
+        assertThat(body.isGoogleSynced()).isTrue();
+        assertThat(((MeetingResponseDTO) body.getSaved()).getArea()).isEqualTo(ItemArea.WORK);
+        assertThat(((MeetingResponseDTO) body.getSaved()).getTitle()).isEqualTo("Lönesamtal med Anna");
+    }
+
+    @Test
+    void approveWorkMeetingExplainsThatTheWorkCalendarIsMissing() throws IOException {
+        when(meetingRepository.save(any(Meeting.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        doThrow(new WorkCalendarNotFoundException("Jobb - blockerad tid"))
+                .when(googleCalendarService).createWorkBlock(any(), any(), anyBoolean());
+
+        VoiceCommandApprovalResponseDTO body = approve(workMeeting());
+
+        assertThat(body.isGoogleSynced()).isFalse();
+        assertThat(body.getMessage()).contains("Jobb - blockerad tid");
+        verify(googleCalendarService, never()).createEvent(any());
+    }
+
+    @Test
+    void approveWorkTodoDoesNotMentionGoogle() {
+        when(todoRepository.save(any(TodoItem.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        TodoItemRequestDTO todo = new TodoItemRequestDTO();
+        todo.setDescription("Skriv klart offerten");
+        todo.setArea(ItemArea.WORK);
+        VoiceCommandApprovalRequestDTO request = new VoiceCommandApprovalRequestDTO();
+        request.setType(VoiceCommandType.TODO);
+        request.setTodo(todo);
+
+        VoiceCommandApprovalResponseDTO body = approve(request);
+
+        assertThat(((TodoItemResponseDTO) body.getSaved()).getArea()).isEqualTo(ItemArea.WORK);
+        assertThat(body.getGoogleService()).isNull();
+    }
+
+    private VoiceCommandApprovalResponseDTO approve(VoiceCommandApprovalRequestDTO request) {
+        return (VoiceCommandApprovalResponseDTO) commandProcessorService.approveCommand(request).getBody();
+    }
+
+    private static VoiceCommandApprovalRequestDTO workMeeting() {
+        Participants participant = new Participants();
+        participant.setEmail("anna@example.com");
+        MeetingRequestDTO meeting = new MeetingRequestDTO();
+        meeting.setTitle("Lönesamtal med Anna");
+        meeting.setStartTimestamp(LocalDateTime.of(2027, 1, 11, 10, 0));
+        meeting.setEndTimestamp(LocalDateTime.of(2027, 1, 11, 11, 0));
+        meeting.setParticipants(List.of(participant));
+        meeting.setArea(ItemArea.WORK);
+        VoiceCommandApprovalRequestDTO request = new VoiceCommandApprovalRequestDTO();
+        request.setType(VoiceCommandType.MEETING);
+        request.setMeeting(meeting);
+        return request;
+    }
 }

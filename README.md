@@ -112,7 +112,9 @@ controllers tar emot anropen och logiken ligger i services. All kontakt med Goog
 och Tesseract går via egna tjänsteklasser. Analys-endpoints returnerar bara förslag, och inget
 sparas eller skickas till Google förrän användaren har godkänt. Texterna krypteras innan de sparas
 (se [Encrypted text](LOCAL_DEVELOPMENT.md#encrypted-text)). Allt i databasen tillhör en
-inloggad användare. Diagram över driften finns i
+inloggad användare. En uppgift eller ett möte kan märkas som Jobb. Då stannar innehållet i
+appen: jobbuppgifter skickas aldrig till Google Tasks, och jobbmöten blir bara "Upptagen" i
+kalendern "Jobb - blockerad tid" (`app.google.work-calendar-name`). Diagram över driften finns i
 [docs/architecture.md](https://github.com/azizzakiryarov/voice-assistant-backend-gitops/blob/main/docs/architecture.md).
 
 ```text

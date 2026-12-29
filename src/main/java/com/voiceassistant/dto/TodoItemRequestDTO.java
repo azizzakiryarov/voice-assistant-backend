@@ -1,5 +1,6 @@
 package com.voiceassistant.dto;
 
+import com.voiceassistant.model.ItemArea;
 import lombok.Data;
 
 import jakarta.validation.constraints.NotBlank;
@@ -11,4 +12,6 @@ public class TodoItemRequestDTO {
     private String description;
     private LocalDate dueDate;
     private boolean completed;
+    /** Left out: private for a new item, unchanged for an existing one. */
+    private ItemArea area;
 }
