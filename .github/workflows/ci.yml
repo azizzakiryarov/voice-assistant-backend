@@ -28,3 +28,38 @@ jobs:
 
       - name: Run unit tests
         run: ./mvnw -B -ntp test
+
+  database:
+    name: Database migration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # Same major version as production.
+        image: postgres:14
+        env:
+          POSTGRES_DB: ci
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Run the encryption migration against PostgreSQL
+        run: >-
+          ./mvnw -B -ntp test -Dtest=EncryptedTextMigrationIT
+          -Dpostgres.url=jdbc:postgresql://localhost:5432/ci
+          -Dpostgres.user=ci -Dpostgres.password=ci

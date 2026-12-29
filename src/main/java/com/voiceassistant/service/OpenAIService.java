@@ -178,11 +178,9 @@ public class OpenAIService {
                             .content())
                     .trim();
 
-            log.info("AI command type raw response: {}", commandType);
-
             CommandType resolvedCommandType = resolveCommandType(commandType);
             if (resolvedCommandType == null) {
-                log.warn("Kunde inte tolka AI-kommandotyp: {}", commandType);
+                log.warn("Kunde inte tolka AI-kommandotyp, svarslängd={}", commandType.length());
                 return null;
             }
 
@@ -199,7 +197,8 @@ public class OpenAIService {
                         .entity(Meeting.class);
             }
         } catch (Exception e) {
-            log.warn("Fel vid analys av kommando: " + e.getMessage());
+            // Parsing errors quote the text they failed on, so only the type is logged.
+            log.warn("Fel vid analys av kommando: {}", e.getClass().getSimpleName());
             return null;
         }
     }
@@ -235,7 +234,7 @@ public class OpenAIService {
             }
             return preview;
         } catch (Exception e) {
-            log.warn("Fel vid strukturerad analys av röstkommando: {}", e.getMessage());
+            log.warn("Fel vid strukturerad analys av röstkommando: {}", e.getClass().getSimpleName());
             return fallback;
         }
     }

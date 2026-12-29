@@ -64,6 +64,11 @@ server:
         secure: ${SESSION_COOKIE_SECURE:true}
         same-site: lax
 
+logging:
+  level:
+    # Logs the model's whole reply when it is not valid JSON, and the reply repeats the user's text.
+    org.springframework.ai.converter: "OFF"
+
 management:
   endpoints:
     web:
@@ -83,6 +88,10 @@ google:
 
 app:
   frontend-url: ${APP_FRONTEND_URL:/}
+  encryption:
+    # Encrypts the user's text in the database. 32 random bytes in base64: openssl rand -base64 32
+    # The application does not start without it, and text cannot be read again if the key is lost.
+    key: ${DATA_ENCRYPTION_KEY:}
   http:
     connect-timeout-seconds: ${HTTP_CONNECT_TIMEOUT_SECONDS:10}
     read-timeout-seconds: ${HTTP_READ_TIMEOUT_SECONDS:180}

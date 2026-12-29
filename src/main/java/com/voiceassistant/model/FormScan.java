@@ -1,7 +1,9 @@
 package com.voiceassistant.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.voiceassistant.security.EncryptedTextConverter;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -25,15 +27,24 @@ public class FormScan {
     private Instant createdAt;
 
     private Instant approvedAt;
+
+    @Convert(converter = EncryptedTextConverter.class)
+    @Column(columnDefinition = "TEXT")
     private String detectedFormType;
+
+    @Convert(converter = EncryptedTextConverter.class)
+    @Column(columnDefinition = "TEXT")
     private String childName;
 
+    @Convert(converter = EncryptedTextConverter.class)
     @Column(columnDefinition = "TEXT")
     private String summary;
 
+    @Convert(converter = EncryptedTextConverter.class)
     @Column(columnDefinition = "TEXT", nullable = false)
     private String extractedText;
 
+    @Convert(converter = EncryptedTextConverter.class)
     @Column(columnDefinition = "TEXT", nullable = false)
     private String draftJson;
 
