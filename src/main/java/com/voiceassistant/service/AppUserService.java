@@ -8,6 +8,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -46,6 +47,12 @@ public class AppUserService {
         String subject = oauth2User.getAttribute("sub");
         return appUserRepository.findByGoogleSubject(subject)
                 .orElseGet(() -> createOrUpdate(oauth2User));
+    }
+
+    /** For changes that span several rows: the next one by the same user waits until this transaction is done. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public AppUser lockCurrentUser() {
+        return appUserRepository.findByIdForUpdate(getCurrentUser().getId()).orElseThrow();
     }
 
     public UserProfileDTO currentProfile() {

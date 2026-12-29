@@ -121,6 +121,41 @@ public class GoogleTasksService {
         }
     }
 
+    /**
+     * Changes only the date, so that whatever the user has changed in Google since the last import is kept.
+     *
+     * @return false if Google still has the old date
+     */
+    public boolean moveTaskIfLinked(TodoItem todoItem) {
+        if (todoItem.getArea() == ItemArea.WORK || todoItem.getGoogleTaskId() == null) {
+            return true;
+        }
+
+        try {
+            HttpHeaders headers = authorizedHeaders();
+            // Java's built-in HTTP client can't send PATCH. Google documents this header for such clients.
+            headers.set("X-HTTP-Method-Override", "PATCH");
+            ResponseEntity<String> response = restTemplate.exchange(
+                    taskUrl,
+                    HttpMethod.POST,
+                    new HttpEntity<>(Map.of("due", formatDueDate(todoItem.getDueDate())), headers),
+                    String.class,
+                    todoItem.getGoogleTaskListId(),
+                    todoItem.getGoogleTaskId());
+            OffsetDateTime updated = parseOffsetDateTime(textOrNull(objectMapper.readTree(response.getBody()), "updated"));
+            if (updated != null) {
+                todoItem.setGoogleUpdatedAt(updated);
+            }
+            return true;
+        } catch (HttpStatusCodeException e) {
+            log.warn("Google Tasks move failed for todo id={} status={}", todoItem.getId(), e.getStatusCode());
+            return false;
+        } catch (Exception e) {
+            log.warn("Google Tasks move failed for todo id={} cause={}", todoItem.getId(), e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
     public boolean updateTaskIfLinked(TodoItem todoItem) {
         if (todoItem.getArea() == ItemArea.WORK
                 || todoItem.getGoogleTaskId() == null
@@ -188,13 +223,14 @@ public class GoogleTasksService {
             body.put("notes", descriptionParts[1]);
         }
         if (todoItem.getDueDate() != null) {
-            body.put("due", todoItem.getDueDate()
-                    .atStartOfDay()
-                    .atOffset(ZoneOffset.UTC)
-                    .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
+            body.put("due", formatDueDate(todoItem.getDueDate()));
         }
         body.put("status", todoItem.isCompleted() ? STATUS_COMPLETED : "needsAction");
         return body;
+    }
+
+    private static String formatDueDate(LocalDate dueDate) {
+        return dueDate.atStartOfDay().atOffset(ZoneOffset.UTC).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
     }
 
     private void importTaskList(
@@ -243,6 +279,13 @@ public class GoogleTasksService {
             return;
         }
 
+        OffsetDateTime updated = parseOffsetDateTime(textOrNull(task, "updated"));
+        if (match.isPresent() && isOlderThan(updated, match.get().getGoogleUpdatedAt())) {
+            // Read before the todo was moved from the planner while this import was running.
+            result.setSkippedCount(result.getSkippedCount() + 1);
+            return;
+        }
+
         boolean existing = match.isPresent();
         TodoItem todoItem = match.orElseGet(() -> {
             TodoItem created = new TodoItem();
@@ -257,7 +300,7 @@ public class GoogleTasksService {
         todoItem.setDueDate(parseDueDate(textOrNull(task, "due")));
         todoItem.setCompleted(completed);
         todoItem.setGooglePosition(textOrNull(task, "position"));
-        todoItem.setGoogleUpdatedAt(parseOffsetDateTime(textOrNull(task, "updated")));
+        todoItem.setGoogleUpdatedAt(updated);
         todoItem.setSyncStatus(SyncStatus.GOOGLE_TASKS_IMPORTED.name());
         todoRepository.save(todoItem);
 
@@ -266,6 +309,10 @@ public class GoogleTasksService {
         } else {
             result.setImportedCount(result.getImportedCount() + 1);
         }
+    }
+
+    private static boolean isOlderThan(OffsetDateTime time, OffsetDateTime other) {
+        return time != null && other != null && time.isBefore(other);
     }
 
     private void removeDeletedTask(AppUser owner, String taskId, GoogleTasksSyncResultDTO result) {

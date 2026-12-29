@@ -1,6 +1,7 @@
 package com.voiceassistant.service;
 
 import com.voiceassistant.dto.TodoItemResponseDTO;
+import com.voiceassistant.exception.GoogleSyncException;
 import com.voiceassistant.exception.ResourceNotFoundException;
 import com.voiceassistant.integration.google.service.GoogleTasksService;
 import com.voiceassistant.mapper.Mapper;
@@ -26,7 +27,8 @@ public class DayPlanService {
 
     /**
      * Replaces the day's choice. Chosen todos move to the day if they were on another one. Todos that are
-     * no longer chosen stay on the day without a priority.
+     * no longer chosen stay on the day without a priority. If Google keeps an old date nothing is changed,
+     * because the next import would move the todo back.
      */
     @Transactional
     public List<TodoItemResponseDTO> choosePriorities(LocalDate day, List<Long> todoIds) {
@@ -37,7 +39,7 @@ public class DayPlanService {
             throw new IllegalArgumentException("Samma uppgift är vald flera gånger");
         }
 
-        Long ownerId = appUserService.getCurrentUser().getId();
+        Long ownerId = appUserService.lockCurrentUser().getId();
         List<TodoItem> chosen = todoIds.stream()
                 .map(id -> todoRepository.findByIdAndOwnerId(id, ownerId)
                         .orElseThrow(() -> new ResourceNotFoundException(
@@ -55,7 +57,12 @@ public class DayPlanService {
         todoRepository.saveAll(chosen);
         todoRepository.flush(); // Database errors must show up before Google is changed.
 
-        moved.forEach(googleTasksService::updateTaskIfLinked);
+        for (TodoItem todo : moved) {
+            if (!googleTasksService.moveTaskIfLinked(todo)) {
+                throw new GoogleSyncException("Uppgiften kunde inte flyttas i Google Tasks, så valet är inte sparat. "
+                        + "Logga in med Google igen och försök en gång till.");
+            }
+        }
         return chosen.stream().map(Mapper::toTodoResponse).toList();
     }
 }

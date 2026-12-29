@@ -1,6 +1,7 @@
 package com.voiceassistant.service;
 
 import com.voiceassistant.dto.TodoItemResponseDTO;
+import com.voiceassistant.exception.GoogleSyncException;
 import com.voiceassistant.exception.ResourceNotFoundException;
 import com.voiceassistant.integration.google.service.GoogleTasksService;
 import com.voiceassistant.model.AppUser;
@@ -40,7 +41,8 @@ class DayPlanServiceTest {
         AppUserService appUserService = mock(AppUserService.class);
         AppUser owner = new AppUser();
         owner.setId(OWNER_ID);
-        when(appUserService.getCurrentUser()).thenReturn(owner);
+        when(appUserService.lockCurrentUser()).thenReturn(owner);
+        when(googleTasksService.moveTaskIfLinked(any())).thenReturn(true);
         dayPlanService = new DayPlanService(todoRepository, appUserService, googleTasksService);
     }
 
@@ -53,7 +55,7 @@ class DayPlanServiceTest {
 
         assertThat(chosen).extracting(TodoItemResponseDTO::getId).containsExactly(2L, 1L);
         assertThat(chosen).extracting(TodoItemResponseDTO::getPriority).containsExactly(1, 2);
-        verify(googleTasksService, never()).updateTaskIfLinked(any());
+        verify(googleTasksService, never()).moveTaskIfLinked(any());
     }
 
     @Test
@@ -93,8 +95,18 @@ class DayPlanServiceTest {
         assertThat(overdue.getPriority()).isEqualTo(1);
         InOrder order = inOrder(todoRepository, googleTasksService);
         order.verify(todoRepository).flush();
-        order.verify(googleTasksService).updateTaskIfLinked(overdue);
-        verify(googleTasksService, never()).updateTaskIfLinked(alreadyThere);
+        order.verify(googleTasksService).moveTaskIfLinked(overdue);
+        verify(googleTasksService, never()).moveTaskIfLinked(alreadyThere);
+    }
+
+    @Test
+    void theChoiceIsNotSavedWhenGoogleKeepsTheOldDate() {
+        TodoItem overdue = saved(1L, DAY.minusDays(3), null);
+        when(googleTasksService.moveTaskIfLinked(overdue)).thenReturn(false);
+
+        // The exception rolls the transaction back.
+        assertThatThrownBy(() -> dayPlanService.choosePriorities(DAY, List.of(1L)))
+                .isInstanceOf(GoogleSyncException.class);
     }
 
     @Test

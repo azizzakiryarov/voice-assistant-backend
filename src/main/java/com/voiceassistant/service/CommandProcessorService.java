@@ -150,7 +150,11 @@ public class CommandProcessorService {
 
         Object analysis = openAIService.analyzeCommand(text);
 
+        // The model decides what the item says, never which saved row it is: an id would overwrite that row,
+        // even another user's.
         if (analysis instanceof TodoItem todoItem) {
+            todoItem.setId(null);
+            todoItem.setPriority(null);
             if (dueDate != null) {
                 todoItem.setDueDate(dueDate);
             } else if (todoItem.getDueDate() == null) {
@@ -158,6 +162,10 @@ public class CommandProcessorService {
             }
             return processTodoItem(todoItem);
         } else if (analysis instanceof Meeting meeting) {
+            meeting.setId(null);
+            if (meeting.getParticipants() != null) {
+                meeting.getParticipants().forEach(participant -> participant.setId(null));
+            }
             String extractedEmail = extractEmailAddress(text);
             if (email == null || email.isEmpty()) {
                 email = extractedEmail;

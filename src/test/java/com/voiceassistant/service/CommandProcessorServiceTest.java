@@ -105,6 +105,38 @@ class CommandProcessorServiceTest {
     }
 
     @Test
+    void theModelCanNotPointOutASavedTodoOrGiveItAPriority() {
+        TodoItem analyzed = new TodoItem();
+        analyzed.setId(7L);
+        analyzed.setDescription("köpa mjölk");
+        analyzed.setPriority(1);
+        when(openAIService.analyzeCommand("köp mjölk")).thenReturn(analyzed);
+
+        commandProcessorService.processCommand("köp mjölk", null, null);
+
+        verify(todoRepository).save(analyzed);
+        assertThat(analyzed.getId()).isNull();
+        assertThat(analyzed.getPriority()).isNull();
+    }
+
+    @Test
+    void theModelCanNotPointOutASavedMeetingOrParticipant() {
+        Meeting analyzed = new Meeting();
+        analyzed.setId(7L);
+        analyzed.setTitle("Möte");
+        analyzed.setStartTimestamp(LocalDateTime.of(2027, 3, 4, 10, 0));
+        analyzed.setEndTimestamp(LocalDateTime.of(2027, 3, 4, 11, 0));
+        analyzed.setParticipants(List.of(new Participants(9L, "anna@example.com", "Anna")));
+        when(openAIService.analyzeCommand("möte med Anna")).thenReturn(analyzed);
+
+        commandProcessorService.processCommand("möte med Anna", null, null);
+
+        verify(meetingRepository).save(analyzed);
+        assertThat(analyzed.getId()).isNull();
+        assertThat(analyzed.getParticipants().get(0).getId()).isNull();
+    }
+
+    @Test
     void processCommandSetsTodayAsDueDateWhenTodoHasNoDate() {
         String command = "Lägg till att köpa mjölk";
 
