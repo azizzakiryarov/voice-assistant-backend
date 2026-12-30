@@ -92,6 +92,7 @@ public class Mapper {
         response.setSyncStatus(todoItem.getSyncStatus());
         response.setArea(todoItem.getArea());
         response.setPriority(todoItem.getPriority());
+        response.setFocusSessions(todoItem.getFocusSessions());
         return response;
     }
 
