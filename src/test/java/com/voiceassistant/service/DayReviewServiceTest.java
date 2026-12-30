@@ -39,15 +39,15 @@ class DayReviewServiceTest {
     void aDayWithoutAnswersIsEmpty() {
         when(reviews.findByOwnerIdAndDay(5L, DAY)).thenReturn(Optional.empty());
 
-        assertThat(service.find(DAY)).isEqualTo(new DayReviewDTO(null, null, null));
+        assertThat(service.find(DAY)).isEqualTo(new DayReviewDTO(null, null, null, null, null));
     }
 
     @Test
     void savesTheAnswersForTheSignedInUser() {
         when(reviews.findByOwnerIdAndDay(5L, DAY)).thenReturn(Optional.empty());
 
-        assertThat(service.save(DAY, new DayReviewDTO(4, null, "  Mötet gick bra \n")))
-                .isEqualTo(new DayReviewDTO(4, null, "Mötet gick bra"));
+        assertThat(service.save(DAY, new DayReviewDTO(" Solen", "Lugn ", 4, null, "  Mötet gick bra \n")))
+                .isEqualTo(new DayReviewDTO("Solen", "Lugn", 4, null, "Mötet gick bra"));
 
         verify(reviews).save(argThat(
                 review -> review.getOwner() == user && review.getDay().equals(DAY)));
@@ -56,18 +56,22 @@ class DayReviewServiceTest {
     @Test
     void newAnswersReplaceTheEarlierOnes() {
         DayReview earlier = new DayReview(user, DAY);
+        earlier.setGratitude("Något");
+        earlier.setIntention("Lugn");
         earlier.setScore(2);
         earlier.setMood(3);
         earlier.setMemory("Något");
         when(reviews.findByOwnerIdAndDay(5L, DAY)).thenReturn(Optional.of(earlier));
 
-        assertThat(service.save(DAY, new DayReviewDTO(5, 3, " "))).isEqualTo(new DayReviewDTO(5, 3, null));
+        assertThat(service.save(DAY, new DayReviewDTO("", "Lugn", 5, 3, " ")))
+                .isEqualTo(new DayReviewDTO(null, "Lugn", 5, 3, null));
 
         verify(reviews).save(same(earlier));
     }
 
     @Test
     void theAnswersAreNotInTheTextThatALogWouldShow() {
-        assertThat(new DayReviewDTO(1, 1, "Hemligt").toString()).doesNotContain("1", "Hemligt");
+        assertThat(new DayReviewDTO("Hemligt", "Hemligt", 1, 1, "Hemligt").toString())
+                .doesNotContain("1", "Hemligt");
     }
 }

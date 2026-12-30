@@ -15,7 +15,7 @@ import java.time.LocalDate;
 @RequiredArgsConstructor
 public class DayReviewService {
 
-    private static final DayReviewDTO NOTHING_ANSWERED = new DayReviewDTO(null, null, null);
+    private static final DayReviewDTO NOTHING_ANSWERED = new DayReviewDTO(null, null, null, null, null);
 
     private final DayReviewRepository dayReviewRepository;
     private final AppUserService appUserService;
@@ -33,13 +33,20 @@ public class DayReviewService {
         AppUser user = appUserService.lockCurrentUser();
         DayReview review = dayReviewRepository.findByOwnerIdAndDay(user.getId(), day)
                 .orElseGet(() -> new DayReview(user, day));
+        review.setGratitude(textOrNull(answers.gratitude()));
+        review.setIntention(textOrNull(answers.intention()));
         review.setScore(answers.score());
         review.setMood(answers.mood());
-        review.setMemory(StringUtils.hasText(answers.memory()) ? answers.memory().strip() : null);
+        review.setMemory(textOrNull(answers.memory()));
         return toDto(dayReviewRepository.save(review));
     }
 
+    private static String textOrNull(String text) {
+        return StringUtils.hasText(text) ? text.strip() : null;
+    }
+
     private static DayReviewDTO toDto(DayReview review) {
-        return new DayReviewDTO(review.getScore(), review.getMood(), review.getMemory());
+        return new DayReviewDTO(review.getGratitude(), review.getIntention(),
+                review.getScore(), review.getMood(), review.getMemory());
     }
 }

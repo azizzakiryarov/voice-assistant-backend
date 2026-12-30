@@ -60,16 +60,21 @@ class DayReviewRepositoryIT {
     @Test
     void everyAnswerIsEncryptedInTheDatabaseAndReadableInTheApp() {
         DayReview review = new DayReview(user, DAY);
+        review.setGratitude("Solen");
+        review.setIntention("Lugn");
         review.setScore(4);
         review.setMood(2);
         review.setMemory("Mötet gick bra");
         reviews.saveAndFlush(review);
         database.clear();
 
-        assertThat(jdbcTemplate.queryForMap("select score, mood, memory from day_review where id = ?", review.getId())
+        assertThat(jdbcTemplate.queryForMap(
+                "select gratitude, intention, score, mood, memory from day_review where id = ?", review.getId())
                 .values()).allSatisfy(stored -> assertThat((String) stored).startsWith("enc:v1:"));
 
         assertThat(reviews.findByOwnerIdAndDay(user.getId(), DAY)).hasValueSatisfying(saved -> {
+            assertThat(saved.getGratitude()).isEqualTo("Solen");
+            assertThat(saved.getIntention()).isEqualTo("Lugn");
             assertThat(saved.getScore()).isEqualTo(4);
             assertThat(saved.getMood()).isEqualTo(2);
             assertThat(saved.getMemory()).isEqualTo("Mötet gick bra");
