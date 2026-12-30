@@ -1,6 +1,7 @@
 package com.voiceassistant.config;
 
 import com.voiceassistant.model.AppUser;
+import com.voiceassistant.model.DayReview;
 import com.voiceassistant.model.FocusSession;
 import com.voiceassistant.model.FormScan;
 import com.voiceassistant.model.GoogleRefreshToken;
@@ -33,11 +34,11 @@ class EncryptedColumnsTest {
             "GoogleRefreshToken.googleSubject");
 
     // Encrypted from the first row, so there is no readable text to migrate.
-    private static final Set<Class<?>> ALWAYS_ENCRYPTED = Set.of(GoogleRefreshToken.class);
+    private static final Set<Class<?>> ALWAYS_ENCRYPTED = Set.of(GoogleRefreshToken.class, DayReview.class);
 
     private static final List<Class<?>> ENTITIES =
             List.of(TodoItem.class, Meeting.class, Participants.class, FormScan.class, AppUser.class,
-                    GoogleRefreshToken.class, FocusSession.class);
+                    GoogleRefreshToken.class, FocusSession.class, DayReview.class);
 
     @Test
     void everyTextColumnIsEncryptedOrListedAsReadable() {
@@ -60,6 +61,15 @@ class EncryptedColumnsTest {
                 .toList();
 
         assertThat(EncryptedTextMigration.COLUMNS).containsExactlyInAnyOrderElementsOf(encrypted);
+    }
+
+    /** The numbers are answers too, and a mood is as private as a text. */
+    @Test
+    void everyAnswerInADayReviewIsEncrypted() {
+        assertThat(Arrays.stream(DayReview.class.getDeclaredFields())
+                .filter(field -> !field.isAnnotationPresent(Convert.class))
+                .map(Field::getName))
+                .containsExactlyInAnyOrder("id", "owner", "day");
     }
 
     @Test
