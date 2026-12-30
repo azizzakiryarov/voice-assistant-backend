@@ -29,5 +29,7 @@ public interface TodoRepository extends JpaRepository<TodoItem, Long> {
 
     List<TodoItem> findAllByOwnerIdAndDueDateAndPriorityIsNotNull(Long ownerId, LocalDate dueDate);
 
+    List<TodoItem> findAllByOwnerIdAndChosenWeek(Long ownerId, LocalDate chosenWeek);
+
     boolean existsByIdAndOwnerId(Long id, Long ownerId);
 }

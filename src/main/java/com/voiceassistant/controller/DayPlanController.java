@@ -1,6 +1,6 @@
 package com.voiceassistant.controller;
 
-import com.voiceassistant.dto.DayPrioritiesRequestDTO;
+import com.voiceassistant.dto.PrioritiesRequestDTO;
 import com.voiceassistant.dto.TodoItemResponseDTO;
 import com.voiceassistant.service.DayPlanService;
 import jakarta.validation.Valid;
@@ -25,7 +25,7 @@ public class DayPlanController {
     @PutMapping("/{day}/priorities")
     public List<TodoItemResponseDTO> choosePriorities(
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate day,
-            @Valid @RequestBody DayPrioritiesRequestDTO request) {
+            @Valid @RequestBody PrioritiesRequestDTO request) {
         return dayPlanService.choosePriorities(day, request.todoIds());
     }
 }

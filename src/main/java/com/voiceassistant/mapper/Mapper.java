@@ -92,6 +92,8 @@ public class Mapper {
         response.setSyncStatus(todoItem.getSyncStatus());
         response.setArea(todoItem.getArea());
         response.setPriority(todoItem.getPriority());
+        response.setChosenWeek(todoItem.getChosenWeek());
+        response.setWeekPriority(todoItem.getWeekPriority());
         response.setFocusSessions(todoItem.getFocusSessions());
         return response;
     }
