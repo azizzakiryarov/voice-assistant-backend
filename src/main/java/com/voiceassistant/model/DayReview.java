@@ -18,7 +18,7 @@ import lombok.Setter;
 
 import java.time.LocalDate;
 
-/** What the user answered at the end of a day. Every answer is encrypted and optional. */
+/** What the user answered at the start and at the end of a day. Every answer is encrypted and optional. */
 @Entity
 @Table(uniqueConstraints = @UniqueConstraint(columnNames = {"owner_id", "day"}))
 @Getter
@@ -34,6 +34,18 @@ public class DayReview {
 
     @Column(nullable = false)
     private LocalDate day;
+
+    /** What the user is grateful for. */
+    @Setter
+    @Convert(converter = EncryptedTextConverter.class)
+    @Column(columnDefinition = "TEXT")
+    private String gratitude;
+
+    /** What matters to the user during the day. */
+    @Setter
+    @Convert(converter = EncryptedTextConverter.class)
+    @Column(columnDefinition = "TEXT")
+    private String intention;
 
     /** How the day went, from 1 to 5. */
     @Setter

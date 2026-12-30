@@ -32,10 +32,12 @@ class DayReviewControllerTest {
 
     @Test
     void returnsWhatIsAnswered() throws Exception {
-        when(service.find(DAY)).thenReturn(new DayReviewDTO(4, null, "Mötet gick bra"));
+        when(service.find(DAY)).thenReturn(new DayReviewDTO(null, "Lugn", 4, null, "Mötet gick bra"));
 
         mockMvc.perform(get(URL))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gratitude").isEmpty())
+                .andExpect(jsonPath("$.intention").value("Lugn"))
                 .andExpect(jsonPath("$.score").value(4))
                 .andExpect(jsonPath("$.mood").isEmpty())
                 .andExpect(jsonPath("$.memory").value("Mötet gick bra"));
@@ -43,7 +45,8 @@ class DayReviewControllerTest {
 
     @Test
     void savesOnlySomeOfTheAnswers() throws Exception {
-        when(service.save(DAY, new DayReviewDTO(null, 5, null))).thenReturn(new DayReviewDTO(null, 5, null));
+        DayReviewDTO answers = new DayReviewDTO(null, null, null, 5, null);
+        when(service.save(DAY, answers)).thenReturn(answers);
 
         mockMvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON).content("{\"mood\":5}"))
                 .andExpect(status().isOk())
@@ -59,10 +62,11 @@ class DayReviewControllerTest {
         verifyNoInteractions(service);
     }
 
-    @Test
-    void aTooLongTextIsABadRequest() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"gratitude", "intention", "memory"})
+    void aTooLongTextIsABadRequest(String name) throws Exception {
         mockMvc.perform(put(URL).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"memory\":\"" + "a".repeat(2001) + "\"}"))
+                        .content("{\"" + name + "\":\"" + "a".repeat(2001) + "\"}"))
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(service);
