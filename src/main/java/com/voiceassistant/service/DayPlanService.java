@@ -2,7 +2,6 @@ package com.voiceassistant.service;
 
 import com.voiceassistant.dto.TodoItemResponseDTO;
 import com.voiceassistant.exception.GoogleSyncException;
-import com.voiceassistant.exception.ResourceNotFoundException;
 import com.voiceassistant.integration.google.service.GoogleTasksService;
 import com.voiceassistant.mapper.Mapper;
 import com.voiceassistant.model.TodoItem;
@@ -12,14 +11,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.util.HashSet;
 import java.util.List;
 
 @Service
 @RequiredArgsConstructor
 public class DayPlanService {
-
-    static final int MAX_PRIORITIES = 5;
 
     private final TodoRepository todoRepository;
     private final AppUserService appUserService;
@@ -32,19 +28,8 @@ public class DayPlanService {
      */
     @Transactional
     public List<TodoItemResponseDTO> choosePriorities(LocalDate day, List<Long> todoIds) {
-        if (todoIds.size() > MAX_PRIORITIES) {
-            throw new IllegalArgumentException("Välj högst " + MAX_PRIORITIES + " uppgifter för en dag");
-        }
-        if (new HashSet<>(todoIds).size() != todoIds.size()) {
-            throw new IllegalArgumentException("Samma uppgift är vald flera gånger");
-        }
-
         Long ownerId = appUserService.lockCurrentUser().getId();
-        List<TodoItem> chosen = todoIds.stream()
-                .map(id -> todoRepository.findByIdAndOwnerId(id, ownerId)
-                        .orElseThrow(() -> new ResourceNotFoundException(
-                                TodoItemServiceImpl.TODO_ITEM_NOT_FOUND_WITH_ID + id)))
-                .toList();
+        List<TodoItem> chosen = TodoChoice.load(todoRepository, todoIds, ownerId);
         List<TodoItem> moved = chosen.stream().filter(todo -> !day.equals(todo.getDueDate())).toList();
 
         List<TodoItem> previous = todoRepository.findAllByOwnerIdAndDueDateAndPriorityIsNotNull(ownerId, day);

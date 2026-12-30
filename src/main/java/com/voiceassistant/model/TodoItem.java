@@ -25,6 +25,12 @@ public class TodoItem {
     private boolean completed;
     /** Place among the day's chosen todos, where 1 is the most important. Null: not chosen. */
     private Integer priority;
+    /** The Monday of the week that the todo is chosen for. Null: not chosen. */
+    @Setter(AccessLevel.NONE)
+    private LocalDate chosenWeek;
+    /** Place among the week's chosen todos, where 1 is the most important. */
+    @Setter(AccessLevel.NONE)
+    private Integer weekPriority;
     /** How many focus sessions are finished. Counted by the database when the todo is read. */
     @Formula("(select count(*) from focus_session session where session.todo_id = id)")
     @Setter(AccessLevel.NONE)
@@ -49,6 +55,12 @@ public class TodoItem {
             priority = null;
         }
         this.dueDate = dueDate;
+    }
+
+    /** Unlike the day's priority, this follows the todo to another day. */
+    public void chooseForWeek(LocalDate monday, Integer place) {
+        chosenWeek = monday;
+        weekPriority = place;
     }
 
     /** Items saved before the choice existed are private. */

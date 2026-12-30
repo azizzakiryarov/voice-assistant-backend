@@ -113,7 +113,7 @@ class DayPlanServiceTest {
     void moreThanFiveAreRefusedAndNothingIsChanged() {
         assertThatThrownBy(() -> dayPlanService.choosePriorities(DAY, List.of(1L, 2L, 3L, 4L, 5L, 6L)))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Välj högst 5 uppgifter för en dag");
+                .hasMessage("Välj högst 5 uppgifter");
 
         verifyNoInteractions(todoRepository, googleTasksService);
     }

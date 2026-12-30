@@ -8,6 +8,7 @@ import com.voiceassistant.model.GoogleRefreshToken;
 import com.voiceassistant.model.Meeting;
 import com.voiceassistant.model.Participants;
 import com.voiceassistant.model.TodoItem;
+import com.voiceassistant.model.WeekReview;
 import com.voiceassistant.security.EncryptedTextConverter;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
@@ -34,11 +35,13 @@ class EncryptedColumnsTest {
             "GoogleRefreshToken.googleSubject");
 
     // Encrypted from the first row, so there is no readable text to migrate.
-    private static final Set<Class<?>> ALWAYS_ENCRYPTED = Set.of(GoogleRefreshToken.class, DayReview.class);
+    private static final Set<Class<?>> ALWAYS_ENCRYPTED =
+            Set.of(GoogleRefreshToken.class, DayReview.class, WeekReview.class);
 
     private static final List<Class<?>> ENTITIES =
             List.of(TodoItem.class, Meeting.class, Participants.class, FormScan.class, AppUser.class,
-                    GoogleRefreshToken.class, FocusSession.class, DayReview.class);
+                    GoogleRefreshToken.class, FocusSession.class, DayReview.class,
+                    WeekReview.class);
 
     @Test
     void everyTextColumnIsEncryptedOrListedAsReadable() {
