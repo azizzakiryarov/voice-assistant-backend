@@ -5,6 +5,8 @@ import com.voiceassistant.model.DayReview;
 import com.voiceassistant.model.FocusSession;
 import com.voiceassistant.model.FormScan;
 import com.voiceassistant.model.GoogleRefreshToken;
+import com.voiceassistant.model.Habit;
+import com.voiceassistant.model.HabitDay;
 import com.voiceassistant.model.Meeting;
 import com.voiceassistant.model.Participants;
 import com.voiceassistant.model.TodoItem;
@@ -36,12 +38,12 @@ class EncryptedColumnsTest {
 
     // Encrypted from the first row, so there is no readable text to migrate.
     private static final Set<Class<?>> ALWAYS_ENCRYPTED =
-            Set.of(GoogleRefreshToken.class, DayReview.class, WeekReview.class);
+            Set.of(GoogleRefreshToken.class, DayReview.class, WeekReview.class, Habit.class);
 
     private static final List<Class<?>> ENTITIES =
             List.of(TodoItem.class, Meeting.class, Participants.class, FormScan.class, AppUser.class,
                     GoogleRefreshToken.class, FocusSession.class, DayReview.class,
-                    WeekReview.class);
+                    WeekReview.class, Habit.class, HabitDay.class);
 
     @Test
     void everyTextColumnIsEncryptedOrListedAsReadable() {

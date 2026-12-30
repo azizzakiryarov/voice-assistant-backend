@@ -25,7 +25,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -40,16 +39,13 @@ public class CalendarOverviewService {
 
     private static final String NOT_CONNECTED =
             "Google Kalender är inte ansluten. Logga ut och logga in med Google igen.";
-    private static final int MAX_DAYS = 42; // six weeks, the most that a month needs
 
     private final GoogleCalendarService googleCalendarService;
     private final MeetingRepository meetingRepository;
     private final AppUserService appUserService;
 
     public CalendarResponseDTO read(LocalDate from, LocalDate to) {
-        if (to.isBefore(from) || ChronoUnit.DAYS.between(from, to) >= MAX_DAYS) {
-            throw new IllegalArgumentException("Välj minst en och högst " + MAX_DAYS + " dagar");
-        }
+        DayRange.check(from, to);
         if (!googleCalendarService.hasCurrentUserCalendarToken()) {
             throw new GoogleSyncException(NOT_CONNECTED);
         }
